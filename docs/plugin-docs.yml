@@ -7,12 +7,12 @@ docs_url: https://docs.1moreblock.com/custom-server-plugins/bookexport/
 player_guide: player-guide.md
 technical_readme: ../README.md
 java_target: "25"
-paper_target: "26.2"
+paper_target: "26.3"
 version: "2.0.2"
-build: "020"
-artifact: "1MB-BookExport-v2.0.2-020-j25-26.2.jar"
-paper_api: "26.2.build.84-stable"
-paper_build: "84"
+build: "021"
+artifact: "1MB-BookExport-v2.0.2-021-j25-26.3.jar"
+paper_api: "26.3.build.263-stable"
+paper_build: "263"
 paper_channel: "STABLE"
 official_project: true
 repository: mrfdev/1MB-CMI-BookExport

@@ -29,7 +29,7 @@ exist.
 | `cmi-document-header` | `<AutoPage>` | Controlled first line emitted only in `cmi` color mode. A blank value in `cmi` mode is replaced with `<AutoPage>` and logged as a warning. |
 | `book-meta` | `false` | Add title, author, exporting player, ISO local export time, page count, and UTF-16 unit count before the book pages. |
 | `color-code-handling` | `cmi` | `vanilla`, `legacy`, `strip`, `cmi`, or `mini`. An unknown value falls back to `cmi` with a warning. |
-| `list-page-size` | `10` | Number of filenames shown per list or history page. Values are clamped to `1`–`50` with a warning. |
+| `list-page-size` | `10` | Number of entries per file list, publication history, or recovery list page. Values are clamped to `1`–`50` with a warning. |
 | `debug-logging` | `false` | Add content-free stage/direct-export statistics such as filename, actor, counts, and manifest ID. Review and publication audit metadata is logged independently. BookExport never logs book pages. |
 
 ### Workflow modes
@@ -38,7 +38,7 @@ exist.
 | --- | --- | --- |
 | `/bookexport` or `/bookexport export [title]` | Writes a unique managed draft to `staging-directory` | Writes a unique `.txt` directly to `exported-books-directory` |
 | `/bookexport stage [title]` | Writes a unique managed draft | Writes a unique managed draft |
-| Review, approval, archive, and replacement backup | Available for staged drafts | Available only for drafts created with the explicit `stage` route |
+| Review, approval, archive, and replacement backup | Available for staged drafts | Available for drafts in `staging-directory`, including those created with the explicit `stage` route |
 
 A direct export does not create a draft manifest, archive, or replacement backup.
 It also does not create a publication transaction journal. Direct mode is retained
@@ -75,10 +75,10 @@ not included in either BookExport master permission.
 
 Placeholder-looking text inside a replacement value is kept literally; it is not
 expanded a second time. Generated names are normalized with Unicode NFKC. Letters,
-digits, hyphens, and dots are retained; whitespace becomes `_`; path separators,
-control characters, and unsafe punctuation are removed. Unsafe edge punctuation
-and Windows device names are handled before `.txt` is added. Existing names are
-checked case-insensitively.
+digits, hyphens, and dots are retained. Runs of whitespace and underscores become
+a single `_`. Path separators, control characters, and unsafe punctuation are
+removed. Unsafe edge punctuation and Windows device names are handled before
+`.txt` is added. Existing names are checked case-insensitively.
 
 ## Color and page output
 
@@ -195,6 +195,7 @@ plugins/
   CMI/
     CustomText/
       <published>.txt
+      .bookexport-publication.lock         # created by publication, retained between writes
 ```
 
 Managed manifest sidecars contain IDs, actors, timestamps, filenames, page/unit/byte

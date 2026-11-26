@@ -1,1 +1,45 @@
 rootProject.name = 'BookExport'
+
+def buildHome = providers.environmentVariable('BOOKEXPORT_BUILD_JAVA_HOME').orNull
+def testHome = providers.environmentVariable('BOOKEXPORT_TEST_JAVA_HOME').orNull
+if (!buildHome || !testHome) {
+    throw new GradleException('Use ./gradlew to select installed Oracle JDKs, or set BOOKEXPORT_BUILD_JAVA_HOME and BOOKEXPORT_TEST_JAVA_HOME explicitly.')
+}
+if (System.getProperty('java.specification.version') != '25'
+        || System.getProperty('java.vendor') != 'Oracle Corporation'
+        || new File(System.getProperty('java.home')).canonicalFile != new File(buildHome).canonicalFile) {
+    throw new GradleException('Gradle must run on the installed Oracle JDK 25 selected by BOOKEXPORT_BUILD_JAVA_HOME.')
+}
+
+[
+        'org.gradle.java.installations.fromEnv': 'BOOKEXPORT_BUILD_JAVA_HOME,BOOKEXPORT_TEST_JAVA_HOME',
+        'org.gradle.java.installations.paths': '',
+        'org.gradle.java.installations.auto-detect': 'false',
+        'org.gradle.java.installations.auto-download': 'false'
+].each { key, value ->
+    def property = providers.systemProperty(key).orElse(providers.gradleProperty(key))
+    if (property.orNull != value) {
+        throw new GradleException("${key} is managed by BookExport. Use BOOKEXPORT_BUILD_JAVA_HOME and BOOKEXPORT_TEST_JAVA_HOME.")
+    }
+}
+
+def executableSuffix = File.separatorChar == ('\\' as char) ? '.exe' : ''
+def testJava = new File(testHome, "bin/java${executableSuffix}")
+def testJavac = new File(testHome, "bin/javac${executableSuffix}")
+if (!testJava.canExecute() || !testJavac.canExecute()) {
+    throw new GradleException("BOOKEXPORT_TEST_JAVA_HOME must point to a complete installed Oracle JDK 27: ${testHome}")
+}
+def testJavaProperties = providers.exec {
+    commandLine testJava, '-XshowSettings:properties', '-version'
+}.standardError.asText.get().readLines().collect { it.trim() }
+def readJavaProperty = { String key ->
+    String prefix = "${key} = "
+    testJavaProperties.find { it.startsWith(prefix) }?.substring(prefix.length())
+}
+def testVersion = readJavaProperty('java.specification.version')
+def testVendor = readJavaProperty('java.vendor')
+def testReportedHome = readJavaProperty('java.home')
+if (testVersion != '27' || testVendor != 'Oracle Corporation'
+        || !testReportedHome || new File(testReportedHome).canonicalFile != new File(testHome).canonicalFile) {
+    throw new GradleException("BOOKEXPORT_TEST_JAVA_HOME requires Oracle JDK 27. Found Java ${testVersion} (${testVendor}) at ${testReportedHome}.")
+}

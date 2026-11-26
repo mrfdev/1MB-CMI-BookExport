@@ -114,6 +114,8 @@ case "$( uname )" in                #(
   NONSTOP* )        nonstop=true ;;
 esac
 
+# Resolve the installed Oracle toolchains before Gradle starts.
+. "$APP_HOME/gradle/oracle-java.sh"
 
 
 # Determine the Java command to use to start the JVM.

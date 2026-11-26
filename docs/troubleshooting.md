@@ -12,19 +12,19 @@ metadata and counts, not page content.
 
 BookExport is compiled for Java 25. Check `java -version` for the exact process or
 service that launches Paper, not only the shell used to administer the server. Run
-Paper 26.2 with Java 25 or newer.
+Paper 26.3 with Java 25 or newer.
 
 ### BookExport does not load on an older server
 
-The descriptor declares `api-version: 26.2`, and the code compiles against
-`io.papermc.paper:paper-api:26.2.build.84-stable`. Older Paper, Minecraft, Spigot,
-and Java releases are not supported. Install the plugin only on Paper 26.2
-`STABLE` build 84 or a reviewed later same-version stable build.
+The descriptor declares `api-version: 26.3`, and the code compiles against
+`io.papermc.paper:paper-api:26.3.build.263-stable`. Older Paper, Minecraft, Spigot,
+and Java releases are unsupported. Use the verified Paper 26.3 STABLE build 263
+or a later stable build after reviewing it.
 
 ### Paper discovers BookExport twice
 
 Stop Paper and leave exactly one BookExport main JAR in `plugins/`. Do not install
-the source or Javadoc JAR, and do not keep build 020 beside an older plugin JAR.
+the source or Javadoc JAR, and do not keep build 021 beside an older plugin JAR.
 Restart cleanly; do not use `/reload` or a hot-reload plugin.
 
 ### BookExport disables itself because configuration is invalid
@@ -247,11 +247,12 @@ target may legitimately report `MATCHES_ORIGINAL` before the live commit. A
 ### Manual reconciliation procedure
 
 1. Stop publication and external edits for the affected staged and published names.
-2. Preferably stop the Paper process, then take one backup of staging, published,
+2. While Paper is running, record `/bookexport admin recovery show <id>` and any
+   matching `/bookexport admin history show <manifest-id>` output. Keep the full
+   output private because it includes actors, filenames, timestamps, IDs, and
+   checksums.
+3. Preferably stop the Paper process, then take one backup of staging, published,
    archive, backups, manifests, and `plugins/BookExport/transactions/` together.
-3. Record `/bookexport admin recovery show <id>` and the matching
-   `/bookexport admin history show <manifest-id>` output. Keep the full output
-   private because it includes actors, filenames, timestamps, IDs, and checksums.
 4. Independently calculate SHA-256 and byte counts for the named regular files.
    Compare them with the approved and, for replacement, original fingerprints.
 5. Resolve configuration-root drift, case-only duplicates, symbolic links,
@@ -347,7 +348,7 @@ expansion can leave a token visible.
 
 ## Safety limitations
 
-- BookExport supports Paper 26.2 with Java 25 or newer; its class files target Java 25.
+- BookExport supports Paper 26.3 with Java 25 or newer; its class files target Java 25.
 - Staging and checksum approval do not sanitize CMI actions, directives, or
   placeholder tokens. Restrict author and publisher permissions.
 - Direct workflow mode bypasses staged review for normal exports.

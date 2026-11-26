@@ -15,7 +15,7 @@ is deliberately excluded from the master permission.
 | `bookexport.admin` | Operator | Grant every documented non-replacing capability, including export, custom titles, information/help, all list scopes, review decisions, publication history, read-only recovery inspection, non-replacing publication, reload, and diagnostics. |
 | `bookexport.export` | Operator | Process a written book or book and quill from the player's main hand. |
 | `bookexport.export.custom-title` | Operator | Supply a book-and-quill title or override a signed book title. |
-| `bookexport.info` | Everyone | Use `/bookexport info`. |
+| `bookexport.info` | Everyone | Use `/bookexport info` and its `/bookexport version` alias. |
 | `bookexport.help` | Everyone | Use `/bookexport help` and `/bookexport ?`. |
 | `bookexport.admin.status` | Operator | View validated settings, workflow paths and health, audit counts, and the last failure. |
 | `bookexport.admin.list` | Operator | List published text filenames. |

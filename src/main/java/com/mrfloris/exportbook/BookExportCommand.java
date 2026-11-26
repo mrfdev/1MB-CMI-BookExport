@@ -158,7 +158,9 @@ final class BookExportCommand implements TabExecutor {
 
         player.sendMessage(Messages.success("Exported directly as " + result.path().getFileName()
                 + " (" + details + ")."));
-        player.sendMessage(Messages.info("CMI", "Run /cmi reload before using the new CustomText entry"));
+        if (plugin.getServer().getPluginManager().isPluginEnabled("CMI")) {
+            player.sendMessage(Messages.info("CMI", "Run /cmi reload before using the new CustomText entry"));
+        }
     }
 
     private boolean showInfo(CommandSender sender) {
@@ -949,7 +951,7 @@ final class BookExportCommand implements TabExecutor {
         return true;
     }
 
-    private static void sendPublishResult(CommandSender sender, PublishResult result) {
+    private void sendPublishResult(CommandSender sender, PublishResult result) {
         String stagedName = result.stagedPath().getFileName().toString();
         String publishedName = result.publishedPath().getFileName().toString();
         if (result.replaced()) {
@@ -984,7 +986,9 @@ final class BookExportCommand implements TabExecutor {
         if (result.hasManifestWarning()) {
             sender.sendMessage(Messages.warning(result.manifestWarning()));
         }
-        sender.sendMessage(Messages.info("CMI", "Publication is complete; run /cmi reload to load it"));
+        if (plugin.getServer().getPluginManager().isPluginEnabled("CMI")) {
+            sender.sendMessage(Messages.info("CMI", "Publication is complete; run /cmi reload to load it"));
+        }
     }
 
     private boolean reload(CommandSender sender) {

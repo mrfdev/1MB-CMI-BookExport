@@ -455,7 +455,7 @@ final class BookExporter {
         if (!book.plainTitle().isBlank()) {
             return book.plainTitle();
         }
-        throw new BookExportException("This book has no signed title. Use /bookexport export <title>.");
+        throw new BookExportException("This book has no signed title. Repeat the command with a title.");
     }
 
     private Map<String, String> filenamePlaceholders(

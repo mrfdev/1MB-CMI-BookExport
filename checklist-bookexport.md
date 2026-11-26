@@ -1,20 +1,15 @@
-# BookExport 26.2 Beta Test Checklist
+# BookExport 26.3 Beta Test Checklist
 
-Use this checklist for an in-game review on the dedicated Paper 26.2 BookExport test server. Use disposable fixture books and filenames for collision/replacement tests. Do not include server addresses, passwords, security keys, player IPs, page contents, or full configuration files in a public bug report.
+Use this checklist for an in-game review on the dedicated Paper 26.3 BookExport test server. Use disposable fixture books and filenames for collision/replacement tests. Do not include server addresses, passwords, security keys, player IPs, page contents, or full configuration files in a public bug report.
 
-## Automated baseline already completed
+## Automated baseline
 
-- [x] Build 020 compiles with Oracle JDK 25.0.4.1, Java 25 class files, and Paper API `26.2.build.84-stable`.
-- [x] JUnit on Oracle Java 25.0.4.1 and 26.0.2.1: 253 tests per runtime, 251 passed, zero failures/errors, two expected case-variant skips on case-insensitive APFS.
-- [x] All 76 plugin classes use major version 69 without preview features; all three JARs pass archive integrity checks.
-- [x] Canonical `./gradlew clean build --warning-mode all` and the separate `testJava26` task passed.
-- [x] Paper 26.2 build 84 loaded BookExport, CMI 9.8.9.9, CMILib 1.5.9.9, LuckPerms 5.5.81, PlaceholderAPI 2.12.3, and Vault 1.7.3-CMI on both JDKs.
-- [x] Console checks cover metadata aliases, status/help, CMI/workflow diagnostics, legacy draft adoption/approval, collision rejection, unique publication, replacement with backup, history, reload, and clear recovery.
-- [x] Each runtime verified three exact-byte archives, one exact-byte replacement backup, content-free logs/manifests, clean shutdown, and a restart that changed no workflow file bytes or modification timestamps.
-- [x] No BookExport warnings/errors; third-party warnings are recorded in the [build 020 report](docs/verification/build-020.md).
-- [x] Main JAR SHA-256: `b7f8ac362d80332dfe1369361d9a82f9c9ef3af967a9f94596304071d8cfc38f`.
+- Build 021 uses Oracle JDK 25.0.5.1 for compilation, Java 25 class files, and Paper API `26.3.build.263-stable`.
+- The Gradle test worker and the isolated Paper 26.3 STABLE build 263 servers use Oracle JDK 27.0.1.1.
+- Main JAR SHA-256: `a4c2b9300e865b3777030e8c1a8c4a16c5fc0fdada93b3b1dad6fb3c0dd4145e`.
 
-The [original build 019 baseline](docs/verification/build-019.md) is retained as history. <!-- release-metadata-history -->
+See the [current verification record](docs/verification/build-021.md) for executed checks and results.
+Earlier results are retained under [release verification](docs/verification/).
 
 The remaining unchecked items require an actual player/client, permission-group
 testing or deliberate operator verification. The
@@ -40,10 +35,10 @@ to force-kill the server.
 ## Before connecting
 
 - [ ] An administrator confirms the newest BookExport JAR is installed and older copies are removed.
-- [ ] The installed artifact is `1MB-BookExport-v2.0.2-020-j25-26.2.jar`.
-- [ ] `/version BookExport` reports `2.0.2`; `/bookexport info` and `/bookexport version` report build `020`, exact API `26.2.build.84-stable`, and a clickable canonical docs link.
-- [ ] `/version` reports Paper 26.2 stable build 84.
-- [ ] The server runtime reports Java 25 or newer (record the exact version above) and the plugin reports Java target 25; automated startup coverage used Java 25.0.4.1 and 26.0.2.1.
+- [ ] The installed artifact is `1MB-BookExport-v2.0.2-021-j25-26.3.jar`.
+- [ ] `/version BookExport` reports `2.0.2`; `/bookexport info` and `/bookexport version` report build `021`, exact API `26.3.build.263-stable`, and a clickable canonical docs link.
+- [ ] `/version` reports Paper 26.3 stable build 263.
+- [ ] The server runtime reports Java 25 or newer (record the exact version above) and the plugin reports Java target 25; automated startup coverage used Oracle JDK 27.0.1.1.
 - [ ] A fresh `config.yml` reports config version 3 and workflow `staged`.
 - [ ] The staging, published, archive, backup, and fixed internal transaction directories exist, are writable, are distinct, and do not contain one another.
 - [ ] BookExport, CMI, CMILib, LuckPerms, and PlaceholderAPI are green in `/plugins`.

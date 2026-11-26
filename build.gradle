@@ -6,16 +6,17 @@ def pluginName = 'BookExport'
 def artifactBaseName = '1MB-BookExport'
 def pluginVersion = '2.0.2'
 // Monotonic BookExport release build; it is intentionally independent of Git commit count.
-def buildNumber = '020'
+def buildNumber = '021'
 def javaTarget = 25
-def paperTarget = '26.2'
-def paperApiVersion = '26.2.build.84-stable'
-def paperBuild = '84'
+def paperTarget = '26.3'
+def paperApiVersion = '26.3.build.263-stable'
+def paperBuild = '263'
 def paperChannel = 'STABLE'
-def paperServerJarFileName = "Paper-${paperTarget}.jar"
-def paperServerSha256 = 'defe82c1c89067186895de34cf32983e9f5a2ea387cfe7597c020faebb98ca16'
-def buildJdkVersion = '25.0.4.1'
-def compatibilityJdkVersion = '26.0.2.1'
+def paperServerJarFileName = "paper-${paperTarget}-${paperBuild}.jar"
+def paperServerSha256 = '949a1b05063d5bfd9ca324509d1d4726f2051e5bc81bc5f6f5d96f56f3a6e392'
+def buildJdkVersion = '25.0.5.1'
+def compatibilityJdkVersion = '27.0.1.1'
+def releaseMainArtifactSha256 = 'a4c2b9300e865b3777030e8c1a8c4a16c5fc0fdada93b3b1dad6fb3c0dd4145e'
 def adventureVersion = '5.2.0'
 def junitVersion = '6.1.0'
 def docsUrl = 'https://docs.1moreblock.com/custom-server-plugins/bookexport/'
@@ -27,9 +28,31 @@ group = 'com.mrfloris'
 version = pluginVersion
 description = 'Stages and publishes Minecraft books as UTF-8 text files, with a CMI CustomText profile.'
 
+def buildJavaHome = new File(providers.environmentVariable('BOOKEXPORT_BUILD_JAVA_HOME').get()).canonicalFile
+def testJavaHome = new File(providers.environmentVariable('BOOKEXPORT_TEST_JAVA_HOME').get()).canonicalFile
+
+def requireSelectedJdk = { tool, File expectedHome ->
+    def installation = tool.metadata.installationPath.asFile.canonicalFile
+    if (installation != expectedHome) {
+        throw new GradleException("Gradle selected ${installation} instead of the validated Oracle JDK at ${expectedHome}.")
+    }
+    tool
+}
+
+def selectedCompiler = javaToolchains.compilerFor {
+    languageVersion = JavaLanguageVersion.of(javaTarget)
+    vendor = JvmVendorSpec.ORACLE
+}.map { requireSelectedJdk(it, buildJavaHome) }
+
+def selectedTestLauncher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(27)
+    vendor = JvmVendorSpec.ORACLE
+}.map { requireSelectedJdk(it, testJavaHome) }
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(javaTarget)
+        vendor = JvmVendorSpec.ORACLE
     }
 
     withJavadocJar()
@@ -53,6 +76,7 @@ dependencies {
 }
 
 tasks.withType(JavaCompile).configureEach {
+    javaCompiler.set(selectedCompiler)
     options.encoding = 'UTF-8'
     options.release = javaTarget
     options.compilerArgs.addAll(['-Xlint:all', '-Werror'])
@@ -94,25 +118,15 @@ tasks.processResources {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    javaLauncher.set(selectedTestLauncher)
     doFirst {
         def runtime = javaLauncher.get().metadata
-        logger.lifecycle("${name} JVM: ${runtime.javaRuntimeVersion} (${runtime.installationPath})")
+        logger.lifecycle("${name} JVM: ${runtime.javaRuntimeVersion} (${runtime.vendor}; ${runtime.installationPath})")
     }
     testLogging {
         events 'failed', 'skipped'
         exceptionFormat = 'full'
     }
-}
-
-tasks.register('testJava26', Test) {
-    group = 'verification'
-    description = 'Runs the complete test suite on Java 26 using the Java 25 compiled classes.'
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
-    javaLauncher = javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(26)
-    }
-    shouldRunAfter tasks.named('test')
 }
 
 tasks.withType(Jar).configureEach {
@@ -150,9 +164,10 @@ tasks.register('printBuildConfig') {
         println "  Paper API: ${paperApiVersion}"
         println "  Paper release: ${paperTarget} build ${paperBuild} ${paperChannel}"
         println "  Paper jar: ${paperServerJarFileName}"
-        println "  Build JDK: ${buildJdkVersion}"
-        println "  Compatibility runtime: ${compatibilityJdkVersion}"
-        println "  Compiler runtime: ${tasks.named('compileJava', JavaCompile).get().javaCompiler.get().metadata.javaRuntimeVersion}"
+        def testRuntime = selectedTestLauncher.get().metadata
+        println "  Test runtime: ${testRuntime.javaRuntimeVersion} (${testRuntime.vendor}; ${testRuntime.installationPath})"
+        def compiler = selectedCompiler.get().metadata
+        println "  Compiler runtime: ${compiler.javaRuntimeVersion} (${compiler.vendor}; ${compiler.installationPath})"
     }
 }
 
@@ -163,6 +178,9 @@ def releaseDocumentationFiles = files(
         fileTree('docs') {
             include '**/*.md'
             include 'plugin-docs.yml'
+            exclude { details ->
+                !details.directory && details.path.startsWith('verification/') && details.name != "build-${buildNumber}.md"
+            }
         }
 )
 
@@ -185,7 +203,8 @@ tasks.register('verifyReleaseMetadata') {
             paperServerJarFileName: paperServerJarFileName,
             paperServerSha256: paperServerSha256,
             buildJdkVersion: buildJdkVersion,
-            compatibilityJdkVersion: compatibilityJdkVersion
+            compatibilityJdkVersion: compatibilityJdkVersion,
+            releaseMainArtifactSha256: releaseMainArtifactSha256
     ])
 
     doLast {
@@ -249,10 +268,18 @@ tasks.register('verifyReleaseMetadata') {
         if (javadocJar.name != "${artifactStem}-javadoc.jar") {
             failures.add("Javadoc artifact name is ${javadocJar.name}, expected ${artifactStem}-javadoc.jar")
         }
-        String mainArtifactSha256 = java.security.MessageDigest.getInstance('SHA-256')
-                .digest(mainJar.bytes)
-                .encodeHex()
-                .toString()
+        String compilerPatch = selectedCompiler.get().metadata.javaRuntimeVersion.split('\\+')[0]
+        if (compilerPatch == buildJdkVersion) {
+            String actualSha256 = java.security.MessageDigest.getInstance('SHA-256')
+                    .digest(mainJar.bytes)
+                    .encodeHex()
+                    .toString()
+            if (actualSha256 != releaseMainArtifactSha256) {
+                failures.add("main artifact SHA-256 is ${actualSha256}, expected ${releaseMainArtifactSha256}")
+            }
+        } else {
+            logger.lifecycle("Release artifact checksum applies to Oracle JDK ${buildJdkVersion}. This build uses ${compilerPatch}.")
+        }
         new java.util.jar.JarFile(mainJar).withCloseable { jar ->
             def attributes = jar.manifest.mainAttributes
             [
@@ -296,15 +323,15 @@ tasks.register('verifyReleaseMetadata') {
         def artifactPattern =
                 ~/1MB-BookExport-v\d+\.\d+\.\d+-\d{3}-j\d+-[\d.]+(?:-(?:sources|javadoc))?\.jar/
         def paperApiPattern = ~/(?i)\b\d+\.\d+\.build\.\d+-(?:alpha|beta|stable)\b/
-        def jdkPatchPattern = ~/(?<![\d.])(?:25|26)\.0\.\d+(?:\.\d+)?(?![\d.])/
+        def jdkPatchPattern = ~/(?<![\d.])(?:25|26|27)\.0\.\d+(?:\.\d+)?(?!\d|\.\d)/
         def releaseBuildPattern = ~/(?i)\b(?:release\s+)?build(?:\s+|:\s*)[`"'#]?(\d{3})\b/
         def paperTargetPattern = ~/(?i)\bPaper(?:\s+API)?\s+(\d+\.\d+(?:\.\d+)?)\b/
         def structuredPaperTargetPattern = ~/(?i)^\s*paper_target:\s*["']?(\d+\.\d+(?:\.\d+)?)\b/
         def paperReleaseBuildPattern =
-                ~/(?i)\bPaper\s+\d+(?:\.\d+){1,2}(?:\s+`?(?:stable|beta|alpha)`?)?\s+build\s+#?(\d+)\b/
-        def paperApiBuildPattern = ~/(?i)\bPaper\s+API\s+build\s+#?(\d+)\b/
+                ~/(?i)\bPaper\s+`?\d+(?:\.\d+){1,2}`?(?:\s+`?(?:stable|beta|alpha)`?)?\s+build\s+[`#]?(\d+)\b/
+        def paperApiBuildPattern = ~/(?i)\bPaper\s+API\s+build\s+[`#]?(\d+)\b/
         def structuredPaperBuildPattern = ~/(?i)^\s*paper_build:\s*["']?(\d+)\b/
-        def paperJarPattern = ~/\bPaper-\d+(?:\.\d+){1,2}(?:-\d+)?\.jar\b/
+        def paperJarPattern = ~/(?i)\bpaper-\d+(?:\.\d+){1,2}(?:-\d+)?\.jar\b/
         def explicitJavaTargetPatterns = [
                 ~/(?i)(?:Java\s+(?:bytecode|target|toolchain)|--release|java_target:)\D{0,24}(\d{1,2})\b/,
                 ~/(?i)\bJava\s+(\d{1,2})\s+(?:bytecode|class(?:-file)?s?|toolchain)\b/,
@@ -346,9 +373,16 @@ tasks.register('verifyReleaseMetadata') {
                         }
                     }
 
+                    Set<Integer> paperBuildPositions = [] as Set
+                    [paperReleaseBuildPattern, paperApiBuildPattern].each { pattern ->
+                        def matcher = pattern.matcher(line)
+                        while (matcher.find()) {
+                            paperBuildPositions.add(matcher.start(1))
+                        }
+                    }
                     def releaseBuildMatcher = releaseBuildPattern.matcher(line)
                     while (releaseBuildMatcher.find()) {
-                        if (releaseBuildMatcher.group(1) != buildNumber) {
+                        if (!paperBuildPositions.contains(releaseBuildMatcher.start(1)) && releaseBuildMatcher.group(1) != buildNumber) {
                             failures.add("${documentationFile} contains stale BookExport build ${releaseBuildMatcher.group(1)}")
                         }
                     }
@@ -430,7 +464,7 @@ tasks.register('verifyReleaseMetadata') {
                         paperServerJarFileName,
                         paperServerSha256,
                         artifactFileName,
-                        mainArtifactSha256,
+                        releaseMainArtifactSha256,
                         buildJdkVersion,
                         compatibilityJdkVersion
                 ])
@@ -445,7 +479,7 @@ tasks.register('verifyReleaseMetadata') {
                         "Build ${buildNumber}",
                         artifactFileName,
                         "build ${paperBuild}",
-                        mainArtifactSha256,
+                        releaseMainArtifactSha256,
                         buildJdkVersion,
                         compatibilityJdkVersion
                 ])
@@ -463,7 +497,7 @@ tasks.register('verifyReleaseMetadata') {
                         pluginVersion,
                         "build ${buildNumber}",
                         paperApiVersion,
-                        mainArtifactSha256,
+                        releaseMainArtifactSha256,
                         buildJdkVersion,
                         compatibilityJdkVersion
                 ])
@@ -490,6 +524,7 @@ tasks.named('check') {
 tasks.build.finalizedBy(tasks.named('printBuildConfig'))
 
 tasks.wrapper {
-    gradleVersion = '9.4.1'
+    gradleVersion = '9.8.2'
     distributionType = Wrapper.DistributionType.BIN
+    distributionSha256Sum = '21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607'
 }

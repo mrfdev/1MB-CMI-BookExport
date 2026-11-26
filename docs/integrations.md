@@ -9,24 +9,24 @@ do not control whether BookExport loads.
 
 | Component | Relationship | Verified target or tested version |
 | --- | --- | --- |
-| Paper | Required server and production API | Paper 26.2 `STABLE` build 84; compile API `26.2.build.84-stable` |
-| Java | Required runtime and bytecode target | Java 25 class files; Oracle Java 25.0.4.1 and 26.0.2.1 smoke-tested |
-| CMI | Optional consumer of published CustomText files | CMI 9.8.9.9 tested |
-| CMILib | CMI's dependency, not BookExport's dependency | CMILib 1.5.9.9 tested alongside CMI |
+| Paper | Required server and production API | Paper 26.3 `STABLE` build 263; compile API `26.3.build.263-stable` |
+| Java | Required runtime and bytecode target | Java 25 class files; Oracle Java 27.0.1.1 used for the local smoke test |
+| CMI | Optional consumer of published CustomText files | CMI 9.8.12.0 tested |
+| CMILib | CMI's dependency, not BookExport's dependency | CMILib 1.6.1.4 tested alongside CMI |
 | PlaceholderAPI | Optional resolver used by CMI or other display plugins; no BookExport expansion | PlaceholderAPI 2.12.3 tested alongside CMI |
-| LuckPerms | Optional Bukkit permission provider | LuckPerms 5.5.81 tested |
-| Vault | No BookExport relationship | The tested server's CMI-flavored Vault artifact reported manifest version `1.7.3-CMI`; BookExport did not use it |
+| LuckPerms | Optional Bukkit permission provider | LuckPerms 5.5.92 tested |
+| Vault | No BookExport relationship | Omitted from the verification stack |
 
-The optional-plugin versions above describe the stack exercised on 2026-09-15.
-They are not declared minimum dependencies and are not bundled into the BookExport
-JAR.
+The optional-plugin versions above describe the stack exercised on 2026-11-26.
+Zrips recommends pairing CMI 9.x with the current CMILib. The verified CMI JAR
+declares CMILib as a required plugin. [Zrips pairing guidance](https://www.zrips.net/cmilib/faq/)
 
 ## Paper and Adventure text
 
-Paper 26.2 stable build 84 supplies the server API and Adventure component types
+Paper 26.3 stable build 263 supplies the server API and Adventure component types
 used to read modern written-book pages and send chat components. BookExport targets
-Java 25 class files, compiles against `26.2.build.84-stable`, and declares
-`api-version: 26.2`; Spigot and earlier Paper/Minecraft versions are not supported.
+Java 25 class files, compiles against `26.3.build.263-stable`, and declares
+`api-version: 26.3`; Spigot and earlier Paper/Minecraft versions are not supported.
 
 The Paper-aligned Adventure API listed in the Gradle test configuration supports
 unit tests. BookExport does not bundle a separate Adventure runtime JAR.
@@ -70,8 +70,9 @@ administrator has deliberately resolved the publication state.
 
 Without CMI, BookExport can still stage, review, archive, back up, and write text
 files. The default published directory may be created even when CMI is absent, but
-there is no CMI viewer for those files. `/bookexport debug cmi` reports whether CMI
-and CMILib are currently installed; detection is diagnostic only.
+there is no CMI viewer for those files. Successful publication and direct export
+show the `/cmi reload` hint when CMI is enabled. `/bookexport debug cmi` reports
+the installed versions of CMI, CMILib, and PlaceholderAPI.
 
 CMI directives, action tags, and placeholder-looking text in an authored book are
 preserved intentionally and can become active when CMI displays the published file.

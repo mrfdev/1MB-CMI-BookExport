@@ -14,7 +14,7 @@ console/player can be run by either sender type.
 | `/bookexport <title>` | Player | `bookexport.export` and `bookexport.export.custom-title` | Legacy custom-title shorthand that follows the configured workflow. Prefer the explicit `export` or `stage` form. |
 | `/bookexport info` | Console/player | `bookexport.info` | Show the player-facing introduction, installed version/build, compatibility, current workflow, useful starting commands, and canonical docs link. |
 | `/bookexport version` | Console/player | `bookexport.info` | Exact alias for `/bookexport info`. It is reserved and never falls through to the legacy custom-title route. |
-| `/bookexport help` | Console/player | `bookexport.help` | Show only commands the sender may use. |
+| `/bookexport help` | Console/player | `bookexport.help` | Show help filtered by the sender's permissions. Player-only commands still require a held item. |
 | `/bookexport ?` | Console/player | `bookexport.help` | Alias for `/bookexport help`. |
 
 Use the explicit route when a title is also a reserved subcommand. For example,
@@ -32,8 +32,9 @@ Use the explicit route when a title is also a reserved subcommand. For example,
 | `/bookexport list backups [page]` | Console/player | `bookexport.admin.list.backups` | List backups created before replacements. |
 | `/bookexport admin list [published\|staged\|archive\|backups] [page]` | Console/player | Permission matching the selected scope | Administrative form of the same scoped list command. With no scope, it lists published files. |
 
-Pages must be positive integers. Player list output has clickable navigation and
-copyable filenames. Staged entries show only actions allowed by the sender's
+Pages must be positive integers. A page number above the available range shows
+the last page. Player list output has clickable navigation and copyable filenames.
+Staged entries show only actions allowed by the sender's
 permissions. Review opens read-only details; Approve, Changes, and Publish place a
 command in chat for deliberate submission. A suggested Publish action always uses
 the safe `fail` mode.
@@ -54,8 +55,10 @@ the safe `fail` mode.
 
 The `.txt` extension may be omitted from a staged filename; BookExport resolves a
 single direct staged text file case-insensitively. Filenames containing spaces are
-accepted. Nested paths, traversal, symbolic links, non-text files, and ambiguous
-case variants are rejected.
+accepted. Use the complete filename with `.txt` if the last word of the name is
+`fail`, `unique`, `replace`, or `replace-with-backup`, since publication treats a
+matching final argument as the collision mode. Nested paths, traversal, symbolic
+links, non-text files, and ambiguous case variants are rejected.
 
 Publication modes behave as follows:
 
@@ -67,8 +70,8 @@ Publication modes behave as follows:
 
 `replace-with-backup` is the configuration spelling and is also accepted as the
 command-mode equivalent of `replace`; player help and completion use `replace`.
-Publication does not reload CMI. After verifying the result, an administrator must
-run the appropriate CMI refresh command.
+After verifying a publication that CMI should display, an administrator runs
+`/cmi reload` to load the CustomText file.
 
 Recovery syntax is deliberately strict: a page number is accepted only after
 `recovery list`, and `show` requires the complete canonical UUID. UUID prefixes,
