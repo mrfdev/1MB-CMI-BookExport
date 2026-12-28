@@ -4,9 +4,20 @@ BookExport is a Paper 26.4.1 administration plugin that turns a written book or 
 
 Fresh installations use a review-first workflow. An author stages a draft, a trusted administrator reviews it, and an administrator publishes it into CMI's CustomText directory. Existing version 1 and 2 configurations continue in direct compatibility mode until an administrator deliberately migrates them.
 
-BookExport 2.0.3 targets Paper 26.4.1. It registers commands through Paper BasicCommand, moves workflow I/O off the server thread and preserves room for manifest and recovery filenames on long Unicode exports. The repository's `CHANGELOG.md` covers the upgrade.
+BookExport 2.2.0 adds personal drafts, revision history, publication previews and verified restores. Before upgrading, read the [changelog](CHANGELOG.md) and [rollback notes](docs/installation.md#rollback).
 
 Canonical player documentation: [docs.1moreblock.com/custom-server-plugins/bookexport/](https://docs.1moreblock.com/custom-server-plugins/bookexport/)
+
+## From book to publication
+
+| Who | First step | Follow-up |
+| --- | --- | --- |
+| Author | Hold a signed book and run `/bexport preview` | `/bexport stage`, then `/bexport mine`. Give staff the copied filename. |
+| Revising author | Hold the updated book and select Revise in `/bexport mine` | Confirm the suggested command and send staff the new filename. |
+| Reviewer | `/bexport admin inbox unreviewed` | Read the file, check Review, then suggest Approve or Changes. |
+| Publisher | `/bexport admin preview rules.txt fail` | Check the destination, submit Publish, then refresh CMI after success. |
+
+For a book and quill, supply a title such as `/bexport preview Server Rules`. Use `/bexport help stage` for an example. The [command reference](docs/commands.md) lists all actions and the [roadmap](TODO.md) tracks follow-up work.
 
 ## Compatibility
 
@@ -20,13 +31,13 @@ Canonical player documentation: [docs.1moreblock.com/custom-server-plugins/booke
 | Compiler | Oracle JDK 25.0.5.1 |
 | Test and local smoke JVM | Oracle JDK 27.0.1.1 |
 | Build tool | Gradle 9.9.4 wrapper |
-| BookExport | `2.0.3` (release build `025`) |
+| BookExport | `2.2.0` (release build `026`) |
 
 Older Minecraft, Paper, Spigot, and Java releases are intentionally unsupported.
 
 ## Documentation
 
-The README is the complete technical overview. Focused source pages are available for readers and for the namespace-safe central documentation importer:
+The README gives a technical overview. Focused source pages are available for readers and for the namespace-safe central documentation importer:
 
 | Page | Audience and purpose |
 | --- | --- |
@@ -102,7 +113,7 @@ Do not add these plugins to BookExport's Gradle dependencies unless BookExport l
 
 ## Installation
 
-The verified main file is `build/libs/1MB-BookExport-v2.0.3-025-j25-26.4.1.jar`. Use `./gradlew verifyReleaseMetadata` to verify the retained artifacts before an authorized installation. A clean compile creates a new candidate and consumes a new number.
+The verified main file is `build/libs/1MB-BookExport-v2.2.0-026-j25-26.4.1.jar`. Use `./gradlew verifyReleaseMetadata` to verify the retained artifacts before an authorized installation. A clean compile creates a new candidate and consumes a new number.
 
 1. Schedule a clean stop and suspend other writers. Back up the existing plugin, data, transaction journals and published text as one set. Include CMI CustomText even on a first install.
 2. With the server stopped, place only the verified main JAR in `plugins/`. Move any previous BookExport JAR out of plugin discovery. Keep the sources and Javadoc JARs outside the server.
@@ -123,7 +134,7 @@ See [installation and rollback](docs/installation.md) for the complete procedure
 3. Preview the rendered output without writing a file:
 
    ```text
-   /bookexport debug preview Server Rules
+   /bookexport preview Server Rules
    ```
 
 4. Stage the book. With the packaged version 3 config, `/bookexport` and `/bookexport export` also stage:
@@ -145,15 +156,15 @@ See [installation and rollback](docs/installation.md) for the complete procedure
    /bookexport admin approve server_rules.txt
    ```
 
-   Approval is recommended but deliberately non-blocking for an unchanged unreviewed or older untracked draft. If a managed draft changes, is marked changes-requested, or has a corrupt manifest, BookExport blocks publication until it is reviewed and approved or repaired.
+   With the default policy, approval is recommended for unchanged unreviewed or untracked drafts. Use `strict-approval: true` to require it. If a managed draft changes, is marked changes-requested, or has a corrupt manifest, BookExport blocks publication until it is reviewed and approved or repaired.
 
-7. Click the draft's Publish action. It fills in a command but does not run it. Review the command and press Enter, or type it directly:
+7. Run `/bookexport admin preview server_rules.txt fail` and check the proposed filename. Click the fresh Publish action. It fills in a command but does not run it. Review the command and press Enter, or type it directly:
 
    ```text
    /bookexport admin publish server_rules.txt fail
    ```
 
-8. Reload CMI and open the published text:
+8. After successful publication, reload CMI and open the published text if CMI is enabled.
 
    ```text
    /cmi reload
@@ -162,11 +173,11 @@ See [installation and rollback](docs/installation.md) for the complete procedure
 
 BookExport never runs `/cmi reload` automatically.
 
-An unchanged unreviewed or legacy draft remains publishable for compatibility. That publication records the publisher as the implicit approving actor, including the exact published SHA-256. Explicit approval is still the recommended staff workflow because it makes the review boundary and reviewed bytes visible before publication.
+With the default policy, an unchanged unreviewed or legacy draft remains publishable for compatibility. That publication records the publisher as the implicit approving actor, including the exact published SHA-256. Explicit approval is still the recommended staff workflow because it makes the review boundary and reviewed bytes visible before publication.
 
 The `bookexport.admin` master node does **not** include `bookexport.admin.replace`. Grant the latter separately only to administrators who may replace a live text after BookExport creates a backup.
 
-Only grant export access to trusted authors. Book content is intentionally preserved, so CMI directives, interactive tags, and PlaceholderAPI tokens written into a book may become active when CMI displays the published file.
+Only grant export and staging access to trusted authors. Book content is intentionally preserved, so CMI directives, interactive tags, and PlaceholderAPI tokens written into a book may become active when CMI displays the published file.
 
 ## Commands
 
@@ -175,11 +186,19 @@ Only grant export access to trusted authors. Book content is intentionally prese
 | `/bexport ...` | Alias for any `/bookexport ...` route | Same as the routed command |
 | `/bookexport` | Process a signed written book using its title; stages in staged mode and publishes directly in direct mode | `bookexport.export` |
 | `/bookexport export [title]` | Explicit normal-workflow export; title is required for book and quill | `bookexport.export`; a custom title also needs `bookexport.export.custom-title` |
-| `/bookexport stage [title]` | Always create a staged draft, regardless of workflow mode | `bookexport.export`; a custom title also needs `bookexport.export.custom-title` |
+| `/bookexport preview [title]` | Preview staging and check for potential markup | `bookexport.stage` or `bookexport.export`, plus custom-title for a supplied title |
+| `/bookexport stage [title]` | Always stage the held book | Same as preview |
+| `/bookexport mine [page]` | List personal drafts by server UUID | `bookexport.stage` or `bookexport.export` |
+| `/bookexport revise <file>` | Create a linked draft from the updated book | Same as mine |
+| `/bookexport admin inbox [filter] [page]` | Filter staged review decisions | `bookexport.admin.list.staged` |
+| `/bookexport admin revisions <file>` | Compare counts across revisions | `bookexport.admin.review` |
+| `/bookexport admin preview <file> [mode]` | Check publication without changes | Same permissions as publication |
+| `/bookexport admin restore <scope> <file>` | Stage a verified historical copy | Publish and independent replace grants |
+| `/bookexport admin validate` | Check configuration without applying it | `bookexport.admin.reload` |
 | `/bookexport <title>` | Legacy shorthand for a custom-title normal-workflow export | `bookexport.export` and `bookexport.export.custom-title` |
 | `/bookexport info` | Introduce BookExport, show installed version/build and compatibility, suggest starting commands, and open the canonical docs or source | `bookexport.info` |
 | `/bookexport version` | Exact alias for `/bookexport info`; it never becomes a legacy export title | `bookexport.info` |
-| `/bookexport help` or `/bookexport ?` | Show only commands the sender may use | `bookexport.help` |
+| `/bookexport help [command]` or `/bookexport ? [command]` | Show only commands the sender may use | `bookexport.help` |
 | `/bookexport status` | Exact shortcut for the generated-metadata-backed admin status | `bookexport.admin.status` |
 | `/bookexport admin [status]` | Show validated workflow settings and directory health | `bookexport.admin.status` |
 | `/bookexport admin list [page]` | List published `.txt` files; published is the backward-compatible default scope | `bookexport.admin.list` |
@@ -205,7 +224,7 @@ Only grant export access to trusted authors. Book content is intentionally prese
 
 All information, administration, review, history, recovery, list, publish, and debug commands work from the console except held-book inspection, preview, and export/stage.
 
-When multiple list pages exist, player Previous/Next controls run the adjacent list command and preserve the selected scope. A filename can be clicked to copy it. Staged rows identify unreviewed, approved, changes-requested, changed, already-published, association-mismatch, missing, corrupt, or legacy state and expose only actions the sender may use. Review is read-only; Approve, Changes, and Publish controls suggest commands for deliberate submission. Publish continues to suggest `/bookexport admin publish <file> fail`, never executes immediately, and never inherits a configured replacement policy. Console output remains readable, and console publishers type the explicit command manually.
+When multiple list pages exist, player Previous/Next controls run the adjacent list command and preserve the selected scope. A filename can be clicked to copy it. Staged rows identify unreviewed, approved, changes-requested, changed, already-published, association-mismatch, missing, corrupt, or legacy state and expose only actions the sender may use. Review is read-only; Approve, Changes, and Publish controls suggest commands for deliberate submission. Normal staged rows suggest explicit `fail`. A verified and approved restoration can only suggest `replace` for a separately authorized publisher. Console output remains readable, and console publishers type the explicit command manually.
 
 ## Command examples
 
@@ -272,6 +291,7 @@ When multiple list pages exist, player Previous/Next controls run the adjacent l
 | Permission | Default | Purpose |
 | --- | --- | --- |
 | `bookexport.admin` | OP | Grants every documented non-replacing capability, including staging, review decisions, history, read-only recovery, scoped lists, and publication; deliberately excludes replacement |
+| `bookexport.stage` | False | Allow staging, preview, personal drafts and revisions without direct export |
 | `bookexport.export` | OP | Process the held book through the configured workflow or explicit `stage` route |
 | `bookexport.export.custom-title` | OP | Override the signed title or name a writable-book export |
 | `bookexport.info` | Everyone | View public plugin and compatibility information |
@@ -334,7 +354,7 @@ Each manifest records content-free provenance and integrity data:
 
 | Group | Recorded fields |
 | --- | --- |
-| Identity | Schema version, stable manifest UUID, revision, and `native` or `legacy-adopted` origin |
+| Identity | Schema version, stable manifest UUID, revision, and origin (native, legacy-adopted or restored) |
 | Names | Intended filename and actual staged filename |
 | Source | Native creator name/UUID, signed book author when present, and UTC creation time; a legacy record instead identifies the adopter and adoption time |
 | Size | Source pages, Java UTF-16 units, and rendered UTF-8 bytes; unavailable legacy source counts remain explicitly unknown |
@@ -345,7 +365,13 @@ Each manifest records content-free provenance and integrity data:
 
 The manifest never contains Minecraft page text or the rendered CustomText body. Server-log audit messages likewise omit those bodies; they intentionally include private metadata such as filenames, actors, stable IDs, counts, and checksums.
 
-Review is recommended, not a new mandatory step for every existing workflow:
+The default policy keeps implicit approval available. Set `strict-approval: true` for mandatory approval of every staged publication. This does not change direct exports.
+
+- Review shortcuts carry a draft ID, revision and SHA-256 when managed, or a SHA-256 for legacy files. If the file or decision changes, reopen Review. Manual actions also use the last explicit review remembered for the actor and name while that selection remains in memory.
+- A rejected collision, quota check or recovery blocker leaves review status unchanged. Read-only publication previews do not reserve names.
+- A revision is a separate staged file. The old file and decision remain available. A hidden `.bookexport-revision-<old-id>.link` in staging blocks the old file and records the relationship. Keep these links with the workflow backup.
+- To restore, use `admin restore archive <filename>` or `admin restore backups <filename>`. Verify and approve the copy and publish with explicit `replace`. Every restore requires a matching history checksum and another backup. Older plugin versions cannot interpret restored origins or supersession links. Roll back using a complete matching snapshot.
+
 
 - A newly staged managed draft starts `unreviewed` with publication state `staged`.
 - `/bookexport admin review <file>` recalculates integrity and shows manifest metadata without showing the draft body.
@@ -500,7 +526,7 @@ BookExport therefore:
 | `list-page-size` | `10` | Filenames shown per list page, clamped to 1-50 |
 | `debug-logging` | `false` | Add content-free stage/direct-export statistics; review and publication audit metadata is logged independently |
 
-Build 025 keeps `config-version: 3` and adds no journal, manifest, or approval configuration keys. Managed sidecars and the fixed internal transaction directory are automatic, and explicit approval remains recommended rather than globally required so unchanged `unreviewed` and legacy drafts keep their compatible publication behavior.
+The current config version remains 3. Optional `strict-commands` and `strict-approval` default to false. Set `cooldown-seconds`, `max-export-bytes`, `max-files` or `max-storage-bytes` to a positive integer to enable a limit. Set `language` to `en` or `nl` and customize individual author labels through `messages`. See [configuration](docs/configuration.md) for admission rules and examples.
 
 ### Path resolution and validation
 
@@ -573,7 +599,7 @@ Hex input is validated before conversion. Malformed sequences are treated as tex
 - Staged-filename tab completion requires the relevant review, approval, or publication permission together with staged-list permission, so action-only users cannot enumerate private draft names.
 - Book metadata can include player name, author, export time, and size statistics when configured. Filename templates can separately include the player's UUID.
 - Staging creates a review boundary; it does not make author content safe. CMI actions, placeholders, or reserved directives can become active after publication.
-- The staged-list Publish action suggests an explicit `fail` command rather than silently executing it or inheriting a replacement default.
+- Normal Publish suggestions include explicit `fail`. Verified restores require backed-up replacement.
 - Review is read-only; Approve, Changes, and Publish are confirmation-oriented suggested commands. An approval is tied to one exact checksum.
 - A corrupt managed sidecar fails closed instead of being downgraded to an untracked legacy draft.
 - Invalid active sidecars cannot suppress unrelated valid history records; they remain blocked from every direct or mutating draft operation and are counted by status health.
@@ -601,16 +627,16 @@ The Gradle wrapper pins its distribution checksum. Dependency verification is st
 - Testing or inspecting unchanged artifacts consumes no number. A normal `./gradlew test` can trigger compilation when inputs have changed. `./gradlew verifyReleaseMetadata` checks retained JARs, checksums and current docs without building. `./gradlew verifyPaperFixtures` checks the supplied `BOOKEXPORT_PAPER_90_JAR` and `BOOKEXPORT_PAPER_91_JAR` files and their API pins without starting Paper.
 - The canonical build checks each new candidate, writes `build/libs/SHA256SUMS` and checks documentation for the last accepted release. After both isolated server runs, update `gradle/release.properties`, release documentation, the changelog and `docs/verification/` together. Verify the retained bytes again. Keep historical records and licensed test material separate.
 
-### Build 025 verification
+### Build 026 verification
 
 The maintained server is Paper 26.4.1 BETA build 91 (`paper-26.4.1-91.jar`) with SHA-256
 `c96f71504de828fc0faa5999668722d7b9c895959880eb29661a35916200ca8f`.
 The compatibility build 90 server SHA-256 is
 `4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d`.
 
-The main artifact has SHA-256 `b3c8e94a3353ad032a85ed2d6ffc2c53df2caa34c461b6b5526e213a8784090e`.
+The main artifact has SHA-256 `342bc5075ff65224d0f7a584dd6adb9f168e7a227a38c81fc96747a847238831`.
 
-The final suite passed 282 tests with no skips. Standalone and CMI-integrated runs on both Paper builds passed gameplay, shutdown and restart checks. The [full verification record](docs/verification/build-025.md) covers the exact dependencies, refusal and recovery tests, and remaining limitations. Earlier evidence stays under [release verification](docs/verification/).
+The final suite passed 344 tests with no skips. Standalone and CMI-integrated runs on both Paper builds passed gameplay, shutdown and restart checks. The [full verification record](docs/verification/build-026.md) covers the exact dependencies, refusal and recovery tests, and remaining limitations. Earlier evidence stays under [release verification](docs/verification/).
 
 For runtime validation, use the [beta tester checklist](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/checklist-bookexport.md). The [feature backlog](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/feature-improvements-bookexport.md) covers proposed work. Both files stay in the source repository outside the central player-documentation namespace.
 
@@ -634,7 +660,7 @@ Staging does not change the published directory. Review `/bookexport list staged
 
 ### An unreviewed or legacy draft published without `/bookexport admin approve`
 
-This is intentional compatibility behavior. Explicit approval is recommended but non-blocking for an unchanged `unreviewed` managed draft or an older untracked `.txt`. BookExport records the publisher as the implicit approving actor and stores the exact published checksum in the review decision.
+This is the default compatibility policy. Set `strict-approval: true` to require a decision. With the default policy, explicit approval is optional for an unchanged `unreviewed` managed draft or an older untracked `.txt`. BookExport records the publisher as the implicit approving actor and stores the exact published checksum in the review decision.
 
 ### Publication says the managed draft changed
 
@@ -646,7 +672,7 @@ BookExport fails closed for a managed sidecar and does not pretend it is a legac
 
 ### A staged draft reports incomplete creation
 
-BookExport found `<draft>.bookexport-creating`, which means the server or filesystem operation stopped after reserving a native draft name but before completing its manifest pair. Do not publish or delete the marker as a bypass. Inspect the staged file and logs; remove both incomplete files only when you have intentionally abandoned that stage attempt, then export the original book again to preserve author, timestamp, page, and checksum provenance.
+BookExport found `<draft>.bookexport-creating`, which means the server or filesystem operation stopped after reserving a native draft name but before completing its manifest pair. Do not publish or delete the marker as a bypass. Preserve the text, marker, manifests and any revision links. Follow the [interrupted revision guidance](docs/troubleshooting.md#an-interrupted-revision-has-no-verified-successor) before attempting recovery.
 
 ### A staged row says changes requested
 

@@ -1,6 +1,7 @@
 # BookExport Troubleshooting
 
-Start with `/bookexport info`, `/bookexport admin status`, and
+Authors can check `/bexport help stage`, `/bexport preview` and `/bexport mine`.
+Staff can start with `/bookexport info`, `/bookexport admin status`, and
 `/bookexport debug runtime`. Staff can add `/bookexport debug workflow` for storage
 and manifest health, `/bookexport debug cmi` for the surrounding CMI stack, and
 `/bookexport debug book` while holding the problem book. These diagnostics report
@@ -33,7 +34,7 @@ create a second file. Tab suggestions can briefly lag external file edits.
 ### Paper discovers BookExport twice
 
 Stop Paper and leave exactly one BookExport main JAR in `plugins/`. Do not install
-the source or Javadoc JAR, and do not keep build 025 beside an older plugin JAR.
+the source or Javadoc JAR, and do not keep build 026 beside an older plugin JAR.
 Restart cleanly; do not use `/reload` or a hot-reload plugin.
 
 ### BookExport disables itself because configuration is invalid
@@ -41,6 +42,8 @@ Restart cleanly; do not use `/reload` or a hot-reload plugin.
 Read the first BookExport configuration error in the server log. Common causes are:
 
 - invalid YAML;
+- a negative or fractional limit, an unsupported language, an unknown message key
+  or a non-boolean value for a strict policy;
 - `config-version` below 1 or above 3;
 - a version 3 `workflow-mode` other than `staged` or `direct`;
 - `publish-collision-mode` other than `fail`, `unique`, `replace-with-backup`, or
@@ -58,8 +61,10 @@ partially validated paths.
 
 The previous validated runtime settings remain active. Read the server log and the
 recorded last failure from `/bookexport debug runtime` or workflow diagnostics,
-correct `config.yml`, and retry `/bookexport admin reload`. Reload does not move
-existing files and does not reload CMI.
+correct `config.yml`, and run `/bookexport admin validate`. This checks the
+candidate without changing files or active settings. If it passes, run
+`/bookexport admin reload` for the final write probes. Reload leaves existing
+files and CMI unchanged.
 
 ### This upgraded installation still publishes directly
 
@@ -67,6 +72,11 @@ An existing positive configuration version below 3 intentionally enters direct
 compatibility mode and is not rewritten. Follow the
 [version 2 migration procedure](configuration.md#migrating-a-version-2-configuration)
 to opt into staged-by-default exports.
+
+Use `/bookexport stage` to submit a draft in either mode. To prevent a role
+from writing directly, grant `bookexport.stage` and check for inherited
+`bookexport.export` or legacy grants. Enable `strict-commands` to reject
+unknown command words that might otherwise become export titles.
 
 ## Book and export problems
 
@@ -83,14 +93,16 @@ instead of creating a meaningless file.
 
 ### A book and quill will not export without a title
 
-Writable books do not have a signed title. Use `/bookexport stage <title>` or
-`/bookexport export <title>`. The sender needs both `bookexport.export` and
-`bookexport.export.custom-title` for a custom title.
+Try `/bexport preview My Guide` followed by `/bexport stage My Guide`.
+You need `bookexport.stage` or `bookexport.export`, plus
+`bookexport.export.custom-title`. Without custom-title access, hold a signed
+book and use `/bexport stage`. A revision uses its existing draft name.
 
 ### A signed book exports with the wrong name
 
 Check `filename-format`, `lowercase-filenames`, and the custom title supplied to the
-command. Preview the result with `/bookexport debug preview [title]`. Filename
+command. Use `/bexport preview` to check staging. Staff can check the normal
+export destination with `/bookexport debug preview [title]`. Filename
 replacement is single-pass and then normalized for filesystem safety; unsafe
 characters can be removed. If the template produces no safe characters, export is
 rejected.
@@ -101,6 +113,15 @@ A case-insensitive equivalent already exists. Draft and direct writes always cho
 a unique name. Publication in `unique` mode does the same. Use the list and review
 commands to identify the actual filename; do not assume case differences create
 separate CMI names.
+
+### A save is blocked by a cooldown or limit
+
+Wait for the number of seconds shown before saving again. Preview is free.
+For a size error, check the rendered UTF-8 bytes in preview. Headers, color
+codes and page separators add bytes. For a shared limit, staff should inspect
+all four text directories and [configured limits](configuration.md#cooldown-and-space-limits).
+Publishing also needs room for an additional copy. Preserve backups, revision
+links and audit records before any planned maintenance.
 
 ### Text formatting looks different from the book
 
@@ -124,14 +145,29 @@ content outside the game, run `/bookexport admin review <file>`, approve the exa
 bytes when appropriate, and publish with `/bookexport admin publish <file> fail`.
 Then run `/cmi reload`.
 
+### A draft is missing from My drafts
+
+Use the account that staged the book. Ownership follows the server UUID,
+including on Bedrock. A matching name or signed author field is insufficient.
+Published drafts leave the list. Direct exports, adopted legacy files, staff
+restores and ambiguous or broken associations are excluded. Give staff the
+exact filename or the ID copied from **Details**. Check history and recovery
+before resubmitting an apparently missing draft.
+
+### The selected draft has changed
+
+Open `/bexport mine` or `/bexport admin review <file>` again. A suggested action
+can include `--at` and a version token. Keep the token intact. If the file,
+manifest or decision changed, inspect the current draft and use a fresh action.
+For a typed decision, BookExport can also check your last review of that filename.
+
 ### An unchanged unreviewed or legacy draft publishes without explicit approval
 
-This is intentional compatibility behavior. Explicit approval is recommended, but
-an unchanged managed `unreviewed` draft or older untracked staged `.txt` can be
-adopted and implicitly approved by the publisher. The manifest records that actor,
-timestamp, exact byte count, and SHA-256. If local policy requires two-person or
-explicit review, enforce that operating procedure before granting publication;
-there is no configuration key that makes explicit approval mandatory.
+The default policy allows implicit publisher approval. The manifest records
+the actor, timestamp, byte count and SHA-256. Set `strict-approval: true`,
+validate and reload to require explicit approval for every staged publication.
+If two people must participate, separate the approval and publication grants.
+Direct exports bypass the staged workflow.
 
 ### Publication says the managed draft changed
 
@@ -157,8 +193,21 @@ publication.
 
 ### A staged row says changes requested
 
-A reviewer used `/bookexport admin changes <file>`. Edit and inspect the draft, then
-approve its current bytes explicitly. Changes-requested drafts cannot be published.
+A reviewer used `/bookexport admin changes <file>`. Hold the updated book,
+open `/bexport mine` and choose **Revise**. Send staff the new filename.
+The prior review is retained, and the superseded draft cannot be published.
+Staff can inspect links with `/bexport admin revisions <file>`. If the original
+file was edited externally, staff must inspect and approve the current bytes
+before it can be published.
+
+### A revision was interrupted
+
+Pause edits and preserve both staged files, their manifests, creation markers,
+hidden `.bookexport-revision-<previous-draft-uuid>.link` files and the recovery
+journal. Check which IDs, bytes and review records exist. A link can already
+block the earlier draft while the successor is incomplete. Do not remove
+that link to force publication. Resolve conflicting or missing data from a
+trusted backup before revising or publishing again.
 
 ### The manifest is corrupt or associated with the wrong filename
 
@@ -326,13 +375,32 @@ log before deciding whether any manual recovery is needed. Do not blindly retry.
 
 ### I need to restore an older result
 
-BookExport provides history and backup files, not an automatic rollback command.
-Stop authoring/publication activity, take a fresh backup, identify the correct
-timestamped archive or replacement backup, verify its content and checksum, and
-restore it under administrator control. Reload CMI afterward. Keep matching archive
-manifests intact if their audit history must remain available.
+1. Check recovery and preserve a fresh backup. If a transaction is unresolved,
+   follow [manual reconciliation](#manual-reconciliation-procedure) first.
+2. Use `/bookexport admin history show <manifest-id>` to identify a finalized
+   publication. Choose the archive for the published bytes or the replacement
+   backup for the prior live bytes. Keep its matching history metadata.
+3. With both publication and replacement permissions, use
+   `/bookexport admin restore archive <filename>` or
+   `/bookexport admin restore backups <filename>`. This stages a verified copy
+   under the original published name. The live target must exist and the
+   staging name must be free.
+4. Inspect the staged text and checksum. Use `admin review`, then `admin approve`
+   for that exact file. A changed restore cannot be approved. Investigate any
+   mismatch before proceeding.
+5. Run `/bookexport admin preview <staged-file> replace`, then
+   `/bookexport admin publish <staged-file> replace` to create a fresh backup
+   and replace the live file. Verify completion before manually reloading CMI.
 
 ## CMI and placeholder output
+
+### Preview or review warns about markup
+
+Inspect the staged text outside Minecraft for unintended CMI directives,
+interactive tags and placeholders. Counts are advisory. BookExport preserves
+the text and does not execute or sanitize it. Review and publication preview
+scan staged UTF-8 files up to 8 MiB. If the scan fails, check size and encoding
+privately before deciding what to publish.
 
 ### The CMI text does not appear after publication
 
@@ -361,8 +429,8 @@ expansion can leave a token visible.
 - Staging and checksum approval do not sanitize CMI actions, directives, or
   placeholder tokens. Restrict author and publisher permissions.
 - Direct workflow mode bypasses staged review for normal exports.
-- Explicit approval is recommended but is not mandatory for an unchanged unreviewed
-  or legacy draft.
+- Explicit approval is optional for unchanged unreviewed or legacy drafts under
+  the default policy. Restored drafts always need explicit approval.
 - Staged publication uses a durable, content-free transaction journal and read-only
   checksum reconciliation. It is not an automatic recovery, rollback, retry, or
   cleanup system. Direct workflow exports do not create publication journals.
@@ -397,3 +465,7 @@ paths, or manifest sidecars publicly. Manifests contain no pages, but can includ
 player names, UUIDs, author names, filenames, timestamps, and checksums. Transaction
 journals are also content-free, but expose publisher identity, workflow filenames,
 stable IDs, timestamps, and fingerprints; keep them private too.
+
+## An interrupted revision has no verified successor
+
+Pause writers and preserve the complete staging and archive trees, including hidden files. Run `/bexport admin revisions <file>` on the older draft and record both IDs. A reservation in `.bookexport-revision-<old-id>.link` deliberately blocks the previous copy even if the successor is incomplete. Check the matching creation marker, both manifests and text checksums, any archived successor and recovery records. Check a trusted pre-revision backup before deciding which complete snapshot can be restored. Keep conflicting evidence separately. Never remove an individual marker or link to bypass the block. Retry only after reconciling all copies and reviewing the current draft again.

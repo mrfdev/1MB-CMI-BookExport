@@ -4,9 +4,14 @@ BookExport registers every permission in `plugin.yml` and relies on normal Bukki
 permission inheritance. Permission providers such as LuckPerms can grant narrow
 roles or explicitly deny a child permission.
 
-`bookexport.info` and `bookexport.help` default to everyone. Authoring and normal
-administration default to operators. Destructive replacement defaults to false and
-is deliberately excluded from the master permission.
+`bookexport.info` and `bookexport.help` default to everyone. Normal export and
+administration default to operators. Stage-only access and replacement each
+default to false.
+
+**For authors who always need review**, grant `bookexport.stage` and, for books
+and quills, `bookexport.export.custom-title`. Check that they do not inherit
+`bookexport.export` through another role, the admin node or a legacy alias.
+In direct mode, normal export can write to the published directory immediately.
 
 Use a verified server UUID for every LuckPerms user grant or removal. For online
 players use their current server UUID. For offline players require a unique match
@@ -18,22 +23,23 @@ nickname or infer a UUID from the name.
 | Permission | Default | Purpose |
 | --- | --- | --- |
 | `bookexport.admin` | Operator | Grant every documented non-replacing capability, including export, custom titles, information/help, all list scopes, review decisions, publication history, read-only recovery inspection, non-replacing publication, reload, and diagnostics. |
-| `bookexport.export` | Operator | Process a written book or book and quill from the player's main hand. |
+| `bookexport.stage` | False | Allow `stage`, `preview`, `mine` and `revise`. This grant alone cannot export directly. |
+| `bookexport.export` | Operator | Allow the four author actions plus normal exports, including immediate publication in direct mode. |
 | `bookexport.export.custom-title` | Operator | Supply a book-and-quill title or override a signed book title. |
 | `bookexport.info` | Everyone | Use `/bookexport info` and its `/bookexport version` alias. |
 | `bookexport.help` | Everyone | Use `/bookexport help` and `/bookexport ?`. |
 | `bookexport.admin.status` | Operator | View validated settings, workflow paths and health, audit counts, and the last failure. |
 | `bookexport.admin.list` | Operator | List published text filenames. |
-| `bookexport.admin.list.staged` | Operator | List staged filenames, review states, and permitted action controls. |
+| `bookexport.admin.list.staged` | Operator | List all staged filenames, use the filtered inbox and see permitted actions. |
 | `bookexport.admin.list.archive` | Operator | List archived published-draft filenames. |
 | `bookexport.admin.list.backups` | Operator | List replacement backup filenames. |
-| `bookexport.admin.review` | Operator | View content-free draft metadata, review state, and current checksum integrity. |
+| `bookexport.admin.review` | Operator | View draft metadata, integrity, markup warnings and revision history without page content. |
 | `bookexport.admin.approve` | Operator | Approve a draft's current bytes or record a changes-requested decision. |
-| `bookexport.admin.publish` | Operator | Publish verified drafts using `fail` or `unique`, and enter the publication workflow. |
-| `bookexport.admin.replace` | False | Use replacement publication after BookExport creates a backup. This does not grant publication by itself. |
+| `bookexport.admin.publish` | Operator | Preview and publish drafts using `fail` or `unique`. |
+| `bookexport.admin.replace` | False | Combined with publish, allow replacement preview, staging a restore, and replacement with a verified backup. |
 | `bookexport.admin.history` | Operator | List and inspect retained content-free publication records. |
 | `bookexport.admin.recovery` | Operator | List and inspect content-free crash-journal metadata and checksum reconciliation. It cannot mutate or recover files. |
-| `bookexport.admin.reload` | Operator | Reload and validate the BookExport configuration. |
+| `bookexport.admin.reload` | Operator | Check a candidate configuration with `admin validate` and apply it with `reload`. |
 | `bookexport.admin.debug` | Operator | View runtime, workflow, CMI, held-book, and no-write preview diagnostics. |
 
 ## Master Permission Boundaries
@@ -57,9 +63,11 @@ nickname or infer a UUID from the name.
 - `bookexport.admin.reload`
 - `bookexport.admin.debug`
 
-It does **not** include `bookexport.admin.replace`. A sender needs both
-`bookexport.admin.publish` and `bookexport.admin.replace` to replace a live file.
-Granting replacement alone does not grant listing, review, or publication.
+The master omits `bookexport.stage` because `bookexport.export` already allows
+the four author actions. Either grant works independently. Deny or remove both
+to disable authoring. The master also omits `bookexport.admin.replace`. A sender
+needs both publish and replace to stage a restore or replace a live file.
+Granting replacement alone does not grant listing, review, approval or publication.
 
 BookExport does not manually treat the master as an override. An explicit denial
 of a child node remains authoritative when the permission provider supports normal
@@ -67,13 +75,14 @@ Bukkit child inheritance.
 
 ## Suggested Role Separation
 
-These are capability examples rather than predefined ranks:
+Use these combinations when setting up local ranks.
 
 | Role | Suggested permissions |
 | --- | --- |
 | Ordinary player | Defaults only: `bookexport.info` and `bookexport.help` |
-| Trusted signed-book author | `bookexport.export` |
-| Trusted author with custom titles | `bookexport.export` and `bookexport.export.custom-title` |
+| Signed-book author submitting drafts | `bookexport.stage` |
+| Author submitting drafts with custom titles | `bookexport.stage` and `bookexport.export.custom-title` |
+| Trusted author permitted to follow the server's normal workflow | `bookexport.export` and, if needed, `bookexport.export.custom-title` |
 | Read-only draft reviewer | `bookexport.admin.list.staged` and `bookexport.admin.review` |
 | Approval reviewer | Read-only reviewer nodes plus `bookexport.admin.approve` |
 | Publisher | Staged-list/review nodes as required by policy, plus `bookexport.admin.publish` |
@@ -81,20 +90,26 @@ These are capability examples rather than predefined ranks:
 | Recovery auditor | `bookexport.admin.status` for aggregate health and `bookexport.admin.recovery` for transaction IDs, actors, filenames, states, and checksums |
 | Non-replacing administrator | `bookexport.admin` |
 
-Authoring and publishing are intentionally separate. Book content may contain CMI
-directives, actions, or placeholder tokens that become active after publication,
-so author access should be limited to trusted users.
+Use `strict-approval: true` to require an approval decision on staged content.
+For two-person review, keep approval and publication grants on different staff
+accounts. A single sender with both grants can perform both actions. Review the
+text itself because CMI directives, actions and placeholders can become active.
 
 ## Filename Privacy and Tab Completion
+
+The author's `mine` and `revise` commands check the actual staging player's
+server UUID. The signed book's author, a matching username, or adopting a
+legacy file does not establish ownership. These commands do not grant staff
+list access or reveal another author's filenames.
 
 Staged filenames may reveal draft titles. Tab completion therefore requires the
 action permission **and** `bookexport.admin.list.staged` before exposing staged
 filenames:
 
-- Review completion needs `bookexport.admin.review` plus staged-list access.
+- Review and revision history completion need `bookexport.admin.review` plus staged-list access.
 - Approve and Changes completion need `bookexport.admin.approve` plus staged-list
   access.
-- Publish completion needs `bookexport.admin.publish` plus staged-list access.
+- Publication preview and publish completion need `bookexport.admin.publish` plus staged-list access.
 
 The commands themselves still enforce their action permissions. List access is an
 additional privacy boundary for discovery, not a substitute for an action node.
