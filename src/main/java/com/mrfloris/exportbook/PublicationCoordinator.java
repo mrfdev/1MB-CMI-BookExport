@@ -39,6 +39,16 @@ final class PublicationCoordinator {
             PublishCollisionMode collisionMode,
             DraftManifest.Actor publisher
     ) throws BookExportException {
+        return publish(settings, stagedFilename, collisionMode, publisher, null);
+    }
+
+    synchronized PublishResult publish(
+            ExportSettings settings,
+            String stagedFilename,
+            PublishCollisionMode collisionMode,
+            DraftManifest.Actor publisher,
+            DraftVersion expected
+    ) throws BookExportException {
         Objects.requireNonNull(settings, "settings");
         Objects.requireNonNull(collisionMode, "collisionMode");
         Objects.requireNonNull(publisher, "publisher");
@@ -46,7 +56,7 @@ final class PublicationCoordinator {
         try {
             return PublicationWriteLock.withExclusiveLock(
                     settings.publishedDirectory(),
-                    () -> publishWhileLocked(settings, stagedFilename, collisionMode, publisher)
+                    () -> publishWhileLocked(settings, stagedFilename, collisionMode, publisher, expected)
             );
         } catch (IOException exception) {
             throw new BookExportException(
@@ -57,16 +67,34 @@ final class PublicationCoordinator {
         }
     }
 
-    private PublishResult publishWhileLocked(
+    /** Advisory only. Publication replans under the writer lock and checks the draft again. */
+    synchronized PublicationPlan preview(
+            ExportSettings settings, String stagedFilename, PublishCollisionMode collisionMode
+    ) throws BookExportException {
+        return preflight(settings, stagedFilename, collisionMode, null).plan();
+    }
+
+    private record Preflight(PublicationPlan plan, DraftVersion version) {
+    }
+
+    private Preflight preflight(
             ExportSettings settings,
             String stagedFilename,
             PublishCollisionMode collisionMode,
-            DraftManifest.Actor publisher
+            DraftVersion expected
     ) throws BookExportException {
-
-        Path stagedPath = resolveStaged(settings, stagedFilename);
-        DraftReview approved = verifyApproved(stagedPath, publisher);
-        UUID transactionId = UUID.randomUUID();
+        DraftReview review;
+        try {
+            BookFileStore.requireWorkflowDirectory(settings.stagingDirectory());
+            BookFileStore.requireWorkflowDirectory(settings.transactionDirectory());
+            Path stagedPath = BookFileStore.resolveStagedFile(settings.stagingDirectory(), stagedFilename);
+            review = manifestStore.inspectForPublication(stagedPath, settings.strictApproval(), expected);
+        } catch (IOException exception) {
+            throw reviewFailure(exception);
+        }
+        if (review.restored() && collisionMode != PublishCollisionMode.REPLACE_WITH_BACKUP) {
+            throw new BookExportException("A restore must use replace to back up the original live file first.");
+        }
         PublicationPlan plan;
         try {
             plan = BookFileStore.planPublication(
@@ -78,8 +106,8 @@ final class PublicationCoordinator {
                     collisionMode,
                     settings.maximumFilenameLength(),
                     clock,
-                    transactionId,
-                    approved.manifest().effectiveFingerprint()
+                    UUID.randomUUID(),
+                    review.actualFingerprint()
             );
         } catch (IOException exception) {
             throw new BookExportException(
@@ -88,6 +116,8 @@ final class PublicationCoordinator {
             );
         }
 
+        // The draft becomes its archive. Adding the live file or the preserved backup costs one text file.
+        ExportLimits.checkStorage(settings, plan.expectedFingerprint().utf8Bytes());
         PublicationRecoveryReport recovery = recoveryReport(settings);
         if (recovery.hasGlobalBlocker()) {
             throw new BookExportException(
@@ -95,15 +125,37 @@ final class PublicationCoordinator {
                             + "A recovery auditor must inspect it first."
             );
         }
-        if (recovery.blocksPublication(
-                approved.manifest().draftId(),
+        // A legacy draft has no ID until adoption. Both filenames still block it.
+        DraftVersion version = DraftVersion.from(review);
+        if (recovery.entries().stream().anyMatch(entry -> entry.blocksPublication(
+                version.draftId(),
                 plan.stagedPath().getFileName().toString(),
                 plan.publishedPath().getFileName().toString()
-        )) {
+        ))) {
             throw new BookExportException(
                     "This draft or planned live filename has an unresolved publication transaction. "
                             + "Do not retry it until a recovery auditor reconciles the journal."
             );
+        }
+        return new Preflight(plan, version);
+    }
+
+    private PublishResult publishWhileLocked(
+            ExportSettings settings,
+            String stagedFilename,
+            PublishCollisionMode collisionMode,
+            DraftManifest.Actor publisher,
+            DraftVersion expected
+    ) throws BookExportException {
+        Preflight checked = preflight(settings, stagedFilename, collisionMode, expected);
+        PublicationPlan plan = checked.plan();
+        DraftReview approved;
+        try {
+            approved = manifestStore.verifyOrAdoptBeforePublish(
+                    plan.stagedPath(), publisher, settings.strictApproval(), checked.version()
+            );
+        } catch (IOException exception) {
+            throw reviewFailure(exception);
         }
 
         String workflowRoots = PublicationTransaction.workflowRootsSha256(
@@ -114,7 +166,7 @@ final class PublicationCoordinator {
                 settings.transactionDirectory()
         );
         PublicationTransaction transaction = PublicationTransaction.prepared(
-                transactionId,
+                plan.transactionId(),
                 clock.instant(),
                 approved.manifest(),
                 publisher,
@@ -303,28 +355,11 @@ final class PublicationCoordinator {
         return new PublicationRecoveryScanner(settings, transactionStore, clock).scan();
     }
 
-    private Path resolveStaged(ExportSettings settings, String stagedFilename)
-            throws BookExportException {
-        try {
-            return BookFileStore.resolveStagedFile(settings.stagingDirectory(), stagedFilename);
-        } catch (IOException exception) {
-            throw new BookExportException("Unable to access the staged file.", exception);
-        }
-    }
-
-    private DraftReview verifyApproved(Path stagedPath, DraftManifest.Actor publisher)
-            throws BookExportException {
-        try {
-            return manifestStore.verifyOrAdoptBeforePublish(stagedPath, publisher);
-        } catch (IOException exception) {
-            String message = exception.getMessage();
-            throw new BookExportException(
-                    message == null || message.isBlank()
-                            ? "Unable to verify the staged draft for publication."
-                            : message,
-                    exception
-            );
-        }
+    private static BookExportException reviewFailure(IOException exception) {
+        String message = exception instanceof DraftManifestStore.ReviewRejected
+                ? exception.getMessage()
+                : "Unable to verify the draft or workflow directories. Check the server log.";
+        return new BookExportException(message, exception);
     }
 
     private static BookExportException unresolvedBeforeLive(Exception cause) {

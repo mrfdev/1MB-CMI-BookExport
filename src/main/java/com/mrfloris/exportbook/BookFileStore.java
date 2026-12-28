@@ -1,6 +1,7 @@
 package com.mrfloris.exportbook;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -99,11 +100,47 @@ final class BookFileStore {
         }
     }
 
+    /** An exact restore never claims a suffixed filename or writes the published target. */
+    static synchronized Path stageRestore(ExportSettings settings, RestoreSource source)
+            throws IOException, BookExportException {
+        Path staging = settings.stagingDirectory();
+        requireWorkflowDirectory(staging);
+        requireWorkflowDirectory(settings.publishedDirectory());
+        String filename = source.publishedFilename();
+        String base = stripTextExtension(filename);
+        if (base.codePointCount(0, base.length()) > settings.maximumFilenameLength()
+                || (filename + DraftManifestStore.MANIFEST_SUFFIX).getBytes(StandardCharsets.UTF_8).length > 255) {
+            throw new BookExportException("The original live filename exceeds the staging filename limit.");
+        }
+        Path live = findSingleCaseInsensitive(settings.publishedDirectory(), filename);
+        if (live == null) {
+            throw new BookExportException("The original live file is missing. A restore requires a replacement target.");
+        }
+        requireRegularFile(live, "Restore replacement target");
+        Path draft = directChild(staging, filename);
+        Path marker = DraftManifestStore.markerPath(draft);
+        requireExactTargetAvailable(draft, DraftManifestStore.MANIFEST_SUFFIX);
+        requireExactTargetAvailable(marker, null);
+        AtomicMetadataFileStore markers = new AtomicMetadataFileStore();
+        byte[] reservation = UUID.randomUUID().toString().getBytes(StandardCharsets.US_ASCII);
+        markers.create(marker, reservation);
+        try {
+            copyExactNoReplace(source.path(), draft, source.fingerprint(),
+                    DraftManifestStore.MANIFEST_SUFFIX, "restored draft");
+            return draft;
+        } catch (IOException | BookExportException exception) {
+            // If the text may already exist, retain the marker so it cannot be adopted as a legacy draft.
+            if (Files.notExists(draft, LinkOption.NOFOLLOW_LINKS)) {
+                markers.delete(marker, reservation);
+            }
+            throw exception;
+        }
+    }
+
     /**
      * Selects every publication filename and fingerprints the staged and (for
      * replacement) current live bytes before a caller creates its durable
-     * transaction record. This method creates/validates workflow directories,
-     * but does not mutate any draft, live, archive, or backup file.
+     * transaction record. Planning is read-only, including directory checks.
      */
     static synchronized PublicationPlan planPublication(
             Path stagingDirectory,
@@ -130,10 +167,10 @@ final class BookFileStore {
             throw new IllegalArgumentException("maximumFilenameLength must be positive.");
         }
 
-        ensureDirectory(stagingDirectory);
-        ensureDirectory(publishedDirectory);
-        ensureDirectory(archiveDirectory);
-        ensureDirectory(backupDirectory);
+        requireWorkflowDirectory(stagingDirectory);
+        requireWorkflowDirectory(publishedDirectory);
+        requireWorkflowDirectory(archiveDirectory);
+        requireWorkflowDirectory(backupDirectory);
 
         Path stagedPath = resolveStagedFile(stagingDirectory, requestedFilename).normalize();
         ContentFingerprint currentFingerprint = ContentFingerprint.from(stagedPath);
@@ -817,7 +854,9 @@ final class BookFileStore {
         Path temporary = Files.createTempFile(targetDirectory, prefix, ".tmp");
         boolean complete = false;
         try {
-            Files.copy(source, temporary, StandardCopyOption.REPLACE_EXISTING);
+            try (InputStream input = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
+                Files.copy(input, temporary, StandardCopyOption.REPLACE_EXISTING);
+            }
             forceFile(temporary);
             verifyFingerprint(temporary, expectedFingerprint, mismatchMessage);
             complete = true;
@@ -1078,6 +1117,10 @@ final class BookFileStore {
 
     private static void ensureDirectory(Path directory) throws IOException {
         Files.createDirectories(directory);
+        requireWorkflowDirectory(directory);
+    }
+
+    static void requireWorkflowDirectory(Path directory) throws IOException {
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Workflow path is not a regular directory: " + directory);
         }

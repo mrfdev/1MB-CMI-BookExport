@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,11 +37,13 @@ final class BookExporter {
     private final Clock clock;
     private final DraftManifestStore manifestStore;
     private final PublicationCoordinator publicationCoordinator;
+    private final ExportLimits limits;
 
     BookExporter(ExportSettings settings, Logger logger, Clock clock) {
         this.settings = settings;
         this.logger = logger;
         this.clock = clock;
+        this.limits = new ExportLimits(settings, clock);
         this.manifestStore = new DraftManifestStore(clock);
         PublicationTransactionStore transactionStore = new PublicationTransactionStore(
                 settings.transactionDirectory(),
@@ -57,8 +60,15 @@ final class BookExporter {
         return settings;
     }
 
+    DraftManifestStore manifestStore() {
+        return manifestStore;
+    }
+
     ExportPreview preview(BookSnapshot book, DraftManifest.Actor player, String requestedTitle, boolean forceStage)
             throws BookExportException {
+        if (player.uuid() == null) {
+            throw new BookExportException("A verified player UUID is required to export a held book.");
+        }
         if (book.pages().isEmpty()) {
             throw new BookExportException("The held book has no pages to export.");
         }
@@ -90,18 +100,37 @@ final class BookExporter {
 
     ExportResult write(ExportPreview preview, DraftManifest.Actor player, boolean forceStage)
             throws BookExportException {
+        return write(preview, player, forceStage, null, null);
+    }
+
+    void enforceLimits(UUID player, int utf8Bytes) throws BookExportException {
+        limits.check(player, utf8Bytes);
+    }
+
+    void recordExport(UUID player) {
+        limits.record(player);
+    }
+
+    private ExportResult write(ExportPreview preview, DraftManifest.Actor player, boolean forceStage,
+                               DraftReview previous, DraftRevision revision) throws BookExportException {
+        if (player.uuid() == null) {
+            throw new BookExportException("A verified player UUID is required to export a held book.");
+        }
         FileScope scope = settings.exportScope(forceStage);
         Path path;
         DraftManifest manifest = null;
         try {
-            PublicationWriteLock.Operation<Path> writeOperation = () -> BookFileStore.writeUnique(
-                    settings.exportDestination(forceStage),
-                    preview.filenameBase(),
-                    preview.content(),
-                    settings.maximumFilenameLength(),
-                    scope == FileScope.STAGED ? DraftManifestStore.MANIFEST_SUFFIX : null,
-                    scope == FileScope.STAGED ? DraftManifestStore.CREATION_MARKER_SUFFIX : null
-            );
+            PublicationWriteLock.Operation<Path> writeOperation = () -> {
+                enforceLimits(player.uuid(), preview.utf8Bytes());
+                return BookFileStore.writeUnique(
+                        settings.exportDestination(forceStage),
+                        preview.filenameBase(),
+                        preview.content(),
+                        settings.maximumFilenameLength(),
+                        scope == FileScope.STAGED ? DraftManifestStore.MANIFEST_SUFFIX : null,
+                        scope == FileScope.STAGED ? DraftManifestStore.CREATION_MARKER_SUFFIX : null
+                );
+            };
             path = scope == FileScope.PUBLISHED
                     ? PublicationWriteLock.withExclusiveLock(
                             settings.publishedDirectory(),
@@ -109,8 +138,22 @@ final class BookExporter {
                     )
                     : writeOperation.run();
             if (scope == FileScope.STAGED) {
+                boolean linked = false;
                 try {
-                    DraftReview review = manifestStore.createNative(
+                    DraftManifestStore writer = manifestStore;
+                    if (revision != null) {
+                        if (!previous.equals(manifestStore.inspect(previous.draftPath()))
+                                || recoveryReport().blocksPublication(revision.current(),
+                                path.getFileName().toString(), path.getFileName().toString())) {
+                            throw new IOException("Revision state changed while staging.");
+                        }
+                        // The new text is still protected by its creation marker. Block the older draft
+                        // durably before the new manifest can become visible to publishers.
+                        RevisionStore.link(settings.stagingDirectory(), revision);
+                        linked = true;
+                        writer = new DraftManifestStore(clock, revision::current, new DraftManifestCodec());
+                    }
+                    DraftReview review = writer.createNative(
                             path,
                             preview.filenameBase() + ".txt",
                             player,
@@ -124,8 +167,15 @@ final class BookExporter {
                     try {
                         Files.deleteIfExists(path);
                         Files.deleteIfExists(DraftManifestStore.markerPath(path));
+                        if (linked) {
+                            RevisionStore.undoUnfinishedLink(settings.stagingDirectory(), revision);
+                        }
                     } catch (IOException cleanupException) {
                         exception.addSuppressed(cleanupException);
+                    }
+                    if (revision != null) {
+                        throw new BookExportException("Revision was interrupted. Ask staff to inspect both drafts "
+                                + "and the revision link before retrying.", exception);
                     }
                     throw exception;
                 }
@@ -135,6 +185,7 @@ final class BookExporter {
             throw new BookExportException("Unable to write the " + scope.key() + " file. Check the server log.", exception);
         }
 
+        recordExport(player.uuid());
         if (settings.debugLogging()) {
             logger.info((scope == FileScope.STAGED ? "Staged " : "Published directly ")
                     + path.getFileName()
@@ -155,6 +206,96 @@ final class BookExporter {
         );
     }
 
+    RevisionResult revise(String filename, BookSnapshot book, DraftManifest.Actor player)
+            throws BookExportException {
+        return revise(filename, book, player, null);
+    }
+
+    RevisionResult revise(String filename, BookSnapshot book, DraftManifest.Actor player, DraftVersion expected)
+            throws BookExportException {
+        try {
+            return PublicationWriteLock.withExclusiveLock(settings.publishedDirectory(), () -> {
+                DraftReview source = ownedDraft(filename, player.uuid());
+                if (expected != null && !expected.equals(DraftVersion.from(source))) {
+                    throw new BookExportException("The selected draft has changed. Check your drafts again.");
+                }
+                DraftManifest manifest = source.manifest();
+                if (superseded(manifest.draftId())) {
+                    throw new BookExportException("This draft has been superseded. Revise the newest draft instead.");
+                }
+                if (recoveryReport().blocksPublication(manifest.draftId(), manifest.stagedFilename(),
+                        manifest.stagedFilename())) {
+                    throw new BookExportException("Revision is blocked pending publication recovery. Contact staff.");
+                }
+                if (book.pages().isEmpty()) {
+                    throw new BookExportException("The held book has no pages to export.");
+                }
+
+                // Reuse the original name even after a configuration change. Do not expand it as a new title.
+                String intended = manifest.intendedFilename();
+                String base = FilenameSanitizer.sanitize(intended.substring(0, intended.length() - 4),
+                        settings.maximumFilenameLength(), false);
+                if (base.isBlank()) {
+                    throw new BookExportException("The original draft name cannot be reused.");
+                }
+                base = FilenameSanitizer.appendCollisionSuffix(base, "", settings.maximumFilenameLength(),
+                        DraftManifestStore.MANIFEST_SUFFIX, DraftManifestStore.CREATION_MARKER_SUFFIX);
+                Instant now = clock.instant();
+                String content = BookTextRenderer.render(player.name(), book,
+                        LocalDateTime.ofInstant(now, clock.getZone()), settings);
+                ExportPreview preview = new ExportPreview(book, base, base, content,
+                        content.getBytes(StandardCharsets.UTF_8).length, now);
+                DraftRevision revision = DraftRevision.between(manifest, UUID.randomUUID(), preview);
+                return new RevisionResult(write(preview, player, true, source, revision), revision);
+            });
+        } catch (IOException exception) {
+            throw new BookExportException("Cannot safely lock the workflow for revision.", exception);
+        }
+    }
+
+    private DraftReview ownedDraft(String filename, UUID owner) throws BookExportException {
+        Map<String, DraftManifest> owned = DraftOwnership.owned(settings, owner);
+        DraftManifest selected = owned.get(BookFileStore.normalizeRequestedTextFilename(filename));
+        if (selected != null) {
+            DraftReview review;
+            try {
+                review = reviewDraft(filename);
+            } catch (BookExportException ignored) {
+                throw unavailableDraft();
+            }
+            if (selected.equals(review.manifest()) && review.integrity() == DraftIntegrity.VERIFIED) {
+                return review;
+            }
+        }
+        throw unavailableDraft();
+    }
+
+    private static BookExportException unavailableDraft() {
+        return new BookExportException("No verified, editable draft of yours matches that filename.");
+    }
+
+    List<DraftRevision> revisions(UUID draftId) throws BookExportException {
+        try {
+            return RevisionStore.history(settings, draftId);
+        } catch (IOException exception) {
+            throw new BookExportException("Unable to verify revision history. Preserve staging and archive. "
+                    + "Check the revision links, creation markers, manifests and recovery journal before retrying.",
+                    exception);
+        }
+    }
+
+    boolean superseded(UUID draftId) throws BookExportException {
+        try {
+            return RevisionStore.isSuperseded(settings.stagingDirectory(), draftId);
+        } catch (IOException exception) {
+            throw new BookExportException("Unable to verify draft revision status.", exception);
+        }
+    }
+
+    MarkupWarnings markup(String stagedFilename) throws BookExportException {
+        return MarkupWarnings.scan(reviewDraft(stagedFilename), settings);
+    }
+
     List<String> listFiles(FileScope scope) throws BookExportException {
         Path directory = scope.directory(settings);
         try {
@@ -165,24 +306,123 @@ final class BookExporter {
         }
     }
 
-    record Listing(ListPage page, List<String> files, Map<String, DraftListStatus> statuses) {
+    record Listing(ListPage page, List<String> files, Map<String, DraftListStatus> statuses,
+                   Map<String, DraftVersion> versions) {
+        Listing {
+            files = List.copyOf(files);
+            statuses = Map.copyOf(statuses);
+            versions = Map.copyOf(versions);
+        }
     }
 
     Listing listing(ListCommandRequest request) throws BookExportException {
         List<String> files = listFiles(request.scope());
         ListPage page = ListPage.calculate(files.size(), request.page(), settings.listPageSize());
         List<String> visible = List.copyOf(files.subList(page.fromIndex(), page.toIndex()));
+        if (request.scope() != FileScope.STAGED) {
+            return new Listing(page, visible, Map.of(), Map.of());
+        }
+        return stagedListing(visible, null, "all", page, request.page());
+    }
+
+    Listing mine(UUID owner, int page) throws BookExportException {
+        Map<String, DraftManifest> owned = DraftOwnership.owned(settings, owner);
+        return stagedListing(List.copyOf(owned.keySet()), owned, "all", null, page);
+    }
+
+    Listing inbox(String filter, int page) throws BookExportException {
+        if (page < 1) {
+            throw new BookExportException("Page must be a positive number.");
+        }
+        String scope = filter.toLowerCase(Locale.ROOT);
+        if (scope.equals("all")) {
+            return listing(new ListCommandRequest(FileScope.STAGED, page));
+        }
+        if (!Set.of("unreviewed", "changes", "approved", "changed", "legacy", "blocked", "superseded")
+                .contains(scope)) {
+            throw new BookExportException("Unknown review inbox filter.");
+        }
+        return stagedListing(listFiles(FileScope.STAGED), null, scope, null, page);
+    }
+
+    private Listing stagedListing(List<String> candidates, Map<String, DraftManifest> owned, String filter,
+                                  ListPage existingPage, int requestedPage) throws BookExportException {
+        if (requestedPage < 1) {
+            throw new BookExportException("Page must be a positive number.");
+        }
+        List<String> files = new ArrayList<>();
         Map<String, DraftListStatus> statuses = new HashMap<>();
-        if (request.scope() == FileScope.STAGED) {
-            for (String file : visible) {
-                try {
-                    statuses.put(file, DraftListStatus.from(reviewDraft(file)));
-                } catch (BookExportException exception) {
-                    statuses.put(file, DraftListStatus.CORRUPT);
+        Map<String, DraftVersion> versions = new HashMap<>();
+        for (String name : candidates) {
+            DraftListStatus status;
+            DraftVersion version = null;
+            try {
+                DraftReview review = reviewDraft(name);
+                if (owned != null && (!owned.get(name).equals(review.manifest())
+                        || review.integrity() == DraftIntegrity.ASSOCIATION_MISMATCH
+                        || review.integrity() == DraftIntegrity.DRAFT_MISSING)) {
+                    continue;
+                }
+                status = review.tracked() && superseded(review.manifest().draftId())
+                        ? DraftListStatus.SUPERSEDED : DraftListStatus.from(review);
+                if (review.actualFingerprint() != null) {
+                    version = DraftVersion.from(review);
+                }
+            } catch (BookExportException ignored) {
+                if (owned != null) {
+                    continue;
+                }
+                status = DraftListStatus.CORRUPT;
+            }
+            if (matchesFilter(status, filter)) {
+                files.add(name);
+                statuses.put(name, status);
+                if (version != null) {
+                    versions.put(name, version);
                 }
             }
         }
-        return new Listing(page, visible, Map.copyOf(statuses));
+        if (existingPage != null) {
+            return new Listing(existingPage, files, statuses, versions);
+        }
+        ListPage page = ListPage.calculate(files.size(), requestedPage, settings.listPageSize());
+        List<String> visible = files.subList(page.fromIndex(), page.toIndex());
+        Set<String> names = Set.copyOf(visible);
+        statuses.keySet().retainAll(names);
+        versions.keySet().retainAll(names);
+        return new Listing(page, visible, statuses, versions);
+    }
+
+    private boolean matchesFilter(DraftListStatus status, String filter) {
+        return switch (filter) {
+            case "all" -> true;
+            case "unreviewed" -> status == DraftListStatus.UNREVIEWED || status == DraftListStatus.RESTORE_PENDING;
+            case "changes" -> status == DraftListStatus.CHANGES_REQUESTED;
+            case "approved" -> status == DraftListStatus.APPROVED || status == DraftListStatus.RESTORE_APPROVED
+                    || status == DraftListStatus.IMPLICITLY_APPROVED;
+            case "changed" -> status == DraftListStatus.CONTENT_CHANGED || status == DraftListStatus.RESTORE_CHANGED;
+            case "legacy" -> status == DraftListStatus.LEGACY_UNTRACKED;
+            case "superseded" -> status == DraftListStatus.SUPERSEDED;
+            case "blocked" -> !status.publishSuggestionAllowed(settings.strictApproval());
+            default -> false;
+        };
+    }
+
+    DraftReview approveDraft(String stagedFilename, DraftManifest.Actor reviewer) throws BookExportException {
+        return approveDraft(stagedFilename, reviewer, null);
+    }
+
+    DraftReview requestChanges(String stagedFilename, DraftManifest.Actor reviewer) throws BookExportException {
+        return requestChanges(stagedFilename, reviewer, null);
+    }
+
+    PublicationPlan publicationPreview(String filename, PublishCollisionMode mode) throws BookExportException {
+        return publicationCoordinator.preview(settings, filename, mode);
+    }
+
+    PublishResult publish(String filename, PublishCollisionMode mode, DraftManifest.Actor actor)
+            throws BookExportException {
+        return publish(filename, mode, actor, null);
     }
 
     DraftReview reviewDraft(String stagedFilename) throws BookExportException {
@@ -196,11 +436,12 @@ final class BookExporter {
 
     DraftReview approveDraft(
             String stagedFilename,
-            DraftManifest.Actor reviewer
+            DraftManifest.Actor reviewer,
+            DraftVersion expected
     ) throws BookExportException {
         Path stagedPath = resolveStagedPath(stagedFilename);
         try {
-            DraftReview review = manifestStore.approve(stagedPath, reviewer);
+            DraftReview review = manifestStore.approve(stagedPath, reviewer, expected);
             logReviewDecision(review, reviewer, "approved");
             return review;
         } catch (IOException exception) {
@@ -210,11 +451,12 @@ final class BookExporter {
 
     DraftReview requestChanges(
             String stagedFilename,
-            DraftManifest.Actor reviewer
+            DraftManifest.Actor reviewer,
+            DraftVersion expected
     ) throws BookExportException {
         Path stagedPath = resolveStagedPath(stagedFilename);
         try {
-            DraftReview review = manifestStore.requestChanges(stagedPath, reviewer);
+            DraftReview review = manifestStore.requestChanges(stagedPath, reviewer, expected);
             logReviewDecision(review, reviewer, "changes-requested");
             return review;
         } catch (IOException exception) {
@@ -347,7 +589,8 @@ final class BookExporter {
     PublishResult publish(
             String stagedFilename,
             PublishCollisionMode collisionMode,
-            DraftManifest.Actor actor
+            DraftManifest.Actor actor,
+            DraftVersion expected
     ) throws BookExportException {
         PublishResult result;
         try {
@@ -355,7 +598,8 @@ final class BookExporter {
                     settings,
                     stagedFilename,
                     collisionMode,
-                    actor
+                    actor,
+                    expected
             );
         } catch (BookExportException exception) {
             if (exception.getCause() instanceof DraftManifestStore.ReviewRejected) {
@@ -409,6 +653,9 @@ final class BookExporter {
     }
 
     private BookExportException manifestFailure(String action, Path stagedPath, IOException exception) {
+        if (exception instanceof DraftManifestStore.ReviewRejected) {
+            return new BookExportException(safeMessage(exception), exception);
+        }
         logger.warning("Unable to " + action + " BookExport draft "
                 + stagedPath.getFileName() + ": " + safeMessage(exception));
         return new BookExportException(safeMessage(exception), exception);

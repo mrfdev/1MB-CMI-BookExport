@@ -6,7 +6,8 @@ import java.util.Optional;
 /** How a managed draft entered the manifest workflow. */
 enum DraftOrigin {
     NATIVE("native"),
-    LEGACY_ADOPTED("legacy-adopted");
+    LEGACY_ADOPTED("legacy-adopted"),
+    RESTORED("restored");
 
     private final String key;
 

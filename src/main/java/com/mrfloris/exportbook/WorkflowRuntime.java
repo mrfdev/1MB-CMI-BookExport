@@ -24,6 +24,15 @@ record WorkflowRuntime(BuildInfo build, BookExporter exporter, PublicationRecove
     }
 
     static ExportSettings loadSettings(Path folder, Logger logger, boolean firstStart) throws IOException {
+        return readSettings(folder, logger, firstStart, true);
+    }
+
+    static ExportSettings validate(Path folder, Logger logger) throws IOException {
+        return readSettings(folder, logger, false, false);
+    }
+
+    private static ExportSettings readSettings(Path folder, Logger logger, boolean firstStart, boolean initialize)
+            throws IOException {
         Path config = folder.resolve("config.yml");
         if (Files.isSymbolicLink(folder)) {
             throw new IOException("BookExport data directory may not be a symbolic link.");
@@ -59,6 +68,6 @@ record WorkflowRuntime(BuildInfo build, BookExporter exporter, PublicationRecove
         }
         int rawVersion = candidate.getInt("config-version", 1);
         candidate.setDefaults(defaults);
-        return ExportSettings.load(folder, logger, candidate, rawVersion);
+        return ExportSettings.load(folder, logger, candidate, rawVersion, initialize);
     }
 }

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MessagesTest {
+    private static final DraftVersion TEST_VERSION = new DraftVersion(java.util.UUID.randomUUID(), 1, "d".repeat(64));
     @Test
     void helpCommandOnlySuggestsCommand() {
         Component message = Messages.command("/bookexport help", "show help");
@@ -116,7 +117,7 @@ class MessagesTest {
                 DraftListStatus.UNREVIEWED,
                 true,
                 true,
-                true
+                true, TEST_VERSION, false
         );
 
         assertNull(entry.clickEvent());
@@ -133,17 +134,17 @@ class MessagesTest {
         assertHasTextClick(
                 entry,
                 ClickEvent.Action.SUGGEST_COMMAND,
-                "/bookexport admin approve rules.txt"
+                "/bookexport admin approve --at " + TEST_VERSION.encoded() + " rules.txt"
         );
         assertHasTextClick(
                 entry,
                 ClickEvent.Action.SUGGEST_COMMAND,
-                "/bookexport admin changes rules.txt"
+                "/bookexport admin changes --at " + TEST_VERSION.encoded() + " rules.txt"
         );
         assertHasTextClick(
                 entry,
                 ClickEvent.Action.SUGGEST_COMMAND,
-                "/bookexport admin publish rules.txt fail"
+                "/bookexport admin publish --at " + TEST_VERSION.encoded() + " rules.txt fail"
         );
     }
 
@@ -166,7 +167,7 @@ class MessagesTest {
                 DraftListStatus.APPROVED,
                 false,
                 false,
-                false
+                false, TEST_VERSION, false
         );
 
         assertTextClick(
@@ -184,7 +185,7 @@ class MessagesTest {
                 DraftListStatus.CORRUPT,
                 true,
                 true,
-                true
+                true, TEST_VERSION, false
         );
 
         assertHasTextClick(
@@ -192,9 +193,9 @@ class MessagesTest {
                 ClickEvent.Action.RUN_COMMAND,
                 "/bookexport admin review rules.txt"
         );
-        assertFalse(hasClickValue(entry, "/bookexport admin approve rules.txt"));
-        assertFalse(hasClickValue(entry, "/bookexport admin changes rules.txt"));
-        assertFalse(hasClickValue(entry, "/bookexport admin publish rules.txt fail"));
+        assertFalse(hasClickValue(entry, "/bookexport admin approve --at " + TEST_VERSION.encoded() + " rules.txt"));
+        assertFalse(hasClickValue(entry, "/bookexport admin changes --at " + TEST_VERSION.encoded() + " rules.txt"));
+        assertFalse(hasClickValue(entry, "/bookexport admin publish --at " + TEST_VERSION.encoded() + " rules.txt fail"));
     }
 
     @Test
@@ -209,6 +210,9 @@ class MessagesTest {
     void historyEntryCopiesIdAndRunsOnlyReadOnlyShow() {
         DraftManifest manifest = nativeManifest();
         Component entry = Messages.historyEntry(manifest);
+        Component console = Messages.historyEntry(manifest, false);
+        assertEquals(manifest.draftId().toString(), assertInstanceOf(TextComponent.class,
+                console.children().get(1)).content());
 
         assertNull(entry.clickEvent());
         assertTextClick(
@@ -239,6 +243,9 @@ class MessagesTest {
     void recoveryEntryCopiesIdAndRunsOnlyReadOnlyShow() {
         PublicationRecoveryEntry finding = recoveryEntry();
         Component entry = Messages.recoveryEntry(finding);
+        Component console = Messages.recoveryEntry(finding, false);
+        assertEquals(finding.transactionId().toString(), assertInstanceOf(TextComponent.class,
+                console.children().get(1)).content());
 
         assertNull(entry.clickEvent());
         assertTextClick(

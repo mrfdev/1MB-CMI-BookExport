@@ -35,6 +35,10 @@ record DraftReview(
         return manifest != null;
     }
 
+    boolean restored() {
+        return tracked() && manifest.origin() == DraftOrigin.RESTORED;
+    }
+
     boolean publishable() {
         return integrity == DraftIntegrity.VERIFIED
                 && manifest != null

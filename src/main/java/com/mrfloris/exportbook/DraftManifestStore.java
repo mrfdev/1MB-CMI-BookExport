@@ -160,10 +160,38 @@ final class DraftManifestStore {
         return review(draft, sidecar, manifest, actual);
     }
 
+    synchronized DraftManifest createRestored(
+            Path draft, RestoreSource source, DraftManifest.Actor actor
+    ) throws IOException {
+        if (!draft.getFileName().toString().equals(source.publishedFilename())
+                || !source.fingerprint().matches(draft)) {
+            throw new IOException("Staged restore does not match the verified history record.");
+        }
+        DraftManifest manifest = new DraftManifest(
+                DraftManifest.CURRENT_SCHEMA_VERSION, draftIds.get(), 1L, DraftOrigin.RESTORED,
+                DraftReviewStatus.UNREVIEWED, DraftPublicationStatus.STAGED, clock.instant(), actor,
+                "", -1, -1, source.fingerprint(), source.publishedFilename(), source.publishedFilename(),
+                null, null
+        );
+        createAtomically(sidecarPath(draft), manifest);
+        DraftReview created = inspect(draft);
+        if (!manifest.equals(created.manifest()) || created.integrity() != DraftIntegrity.VERIFIED) {
+            throw new IOException("The restored draft changed during creation.");
+        }
+        deleteCreationMarkerIfPresent(draft);
+        return manifest;
+    }
+
     synchronized DraftReview approve(Path draftPath, DraftManifest.Actor reviewer) throws IOException {
-        DraftReview current = inspect(draftPath);
+        return approve(draftPath, reviewer, null);
+    }
+
+    synchronized DraftReview approve(
+            Path draftPath, DraftManifest.Actor reviewer, DraftVersion expected
+    ) throws IOException {
+        DraftReview current = inspectForAction(draftPath, expected);
         if (current.integrity() == DraftIntegrity.LEGACY_UNTRACKED) {
-            current = adoptLegacy(current.draftPath(), reviewer);
+            current = adoptLegacy(current, reviewer);
         }
         requireApprovable(current);
         DraftManifest updated = current.manifest().withApproval(
@@ -184,9 +212,15 @@ final class DraftManifestStore {
     }
 
     synchronized DraftReview requestChanges(Path draftPath, DraftManifest.Actor reviewer) throws IOException {
-        DraftReview current = inspect(draftPath);
+        return requestChanges(draftPath, reviewer, null);
+    }
+
+    synchronized DraftReview requestChanges(
+            Path draftPath, DraftManifest.Actor reviewer, DraftVersion expected
+    ) throws IOException {
+        DraftReview current = inspectForAction(draftPath, expected);
         if (current.integrity() == DraftIntegrity.LEGACY_UNTRACKED) {
-            current = adoptLegacy(current.draftPath(), reviewer);
+            current = adoptLegacy(current, reviewer);
         }
         requireExistingTrackedDraft(current);
         if (current.manifest().publicationStatus() != DraftPublicationStatus.STAGED) {
@@ -207,17 +241,52 @@ final class DraftManifestStore {
         return changes;
     }
 
+    private DraftReview inspectForAction(Path draftPath, DraftVersion expected) throws IOException {
+        DraftReview current = inspect(draftPath);
+        if (expected != null) {
+            expected.requireMatch(current);
+        }
+        if (current.tracked() && RevisionStore.isSuperseded(
+                current.draftPath().getParent(), current.manifest().draftId())) {
+            throw new ReviewRejected("This draft was superseded. Review its latest revision instead.");
+        }
+        if (current.restored() && current.integrity() == DraftIntegrity.CONTENT_CHANGED) {
+            throw new ReviewRejected("The restored draft changed. Only the exact recorded bytes can be approved.");
+        }
+        return current;
+    }
+
+    /** Checks policy and current bytes without adopting legacy files or recording approval. */
+    synchronized DraftReview inspectForPublication(
+            Path draftPath, boolean strictApproval, DraftVersion expected
+    ) throws IOException {
+        DraftReview current = inspectForAction(draftPath, expected);
+        if (current.integrity() != DraftIntegrity.LEGACY_UNTRACKED) {
+            requireReviewable(current);
+            if (current.manifest().reviewStatus() == DraftReviewStatus.CHANGES_REQUESTED) {
+                throw new ReviewRejected("This draft has requested changes and may not be published.");
+            }
+        }
+        if ((strictApproval || current.restored())
+                && (!current.publishable() || current.manifest().reviewDecision().implicit())) {
+            throw new ReviewRejected("This draft requires explicit approval. Review and approve it first.");
+        }
+        return current;
+    }
+
     synchronized DraftReview verifyOrAdoptBeforePublish(
             Path draftPath,
             DraftManifest.Actor publisher
     ) throws IOException {
-        DraftReview current = inspect(draftPath);
+        return verifyOrAdoptBeforePublish(draftPath, publisher, false, null);
+    }
+
+    synchronized DraftReview verifyOrAdoptBeforePublish(
+            Path draftPath, DraftManifest.Actor publisher, boolean strictApproval, DraftVersion expected
+    ) throws IOException {
+        DraftReview current = inspectForPublication(draftPath, strictApproval, expected);
         if (current.integrity() == DraftIntegrity.LEGACY_UNTRACKED) {
-            current = adoptLegacy(current.draftPath(), publisher);
-        }
-        requireReviewable(current);
-        if (current.manifest().reviewStatus() == DraftReviewStatus.CHANGES_REQUESTED) {
-            throw new ReviewRejected("This draft has requested changes and may not be published.");
+            current = adoptLegacy(current, publisher);
         }
         if (current.manifest().reviewStatus() == DraftReviewStatus.UNREVIEWED) {
             DraftManifest updated = current.manifest().withReview(
@@ -568,6 +637,44 @@ final class DraftManifestStore {
         return listManifests(archiveDirectory, Set.of(DraftPublicationStatus.PUBLISHED), true, true);
     }
 
+    synchronized RestoreSource restoreSource(
+            ExportSettings settings, FileScope scope, String filename
+    ) throws IOException, BookExportException {
+        if (scope != FileScope.ARCHIVE && scope != FileScope.BACKUPS) {
+            throw new BookExportException("Choose an archive or replacement backup to restore.");
+        }
+        String requested = BookFileStore.normalizeRequestedTextFilename(filename);
+        Path source = findUniqueCaseInsensitiveMatch(scope.directory(settings).resolve(requested))
+                .orElseThrow(() -> new BookExportException("No matching restore file was found."));
+        requireRegularFile(source, "Restore source");
+        DraftManifest match = null;
+        for (DraftManifest candidate : listHistoryMetadata(settings.stagingDirectory(), settings.archiveDirectory())) {
+            DraftManifest.Publication publication = candidate.publication();
+            String recorded = scope == FileScope.ARCHIVE
+                    ? publication.archiveFilename() : publication.backupFilename();
+            if (!requested.equalsIgnoreCase(recorded)) {
+                continue;
+            }
+            if (match != null || candidate.publicationStatus() != DraftPublicationStatus.PUBLISHED) {
+                throw new BookExportException("Restore requires a unique, finalized publication record.");
+            }
+            match = candidate;
+        }
+        if (match == null) {
+            throw new BookExportException("No finalized BookExport publication records this file.");
+        }
+        ContentFingerprint expected = scope == FileScope.ARCHIVE
+                ? match.effectiveFingerprint() : match.publication().backupFingerprint();
+        if (!expected.matches(source)) {
+            throw new BookExportException("Restore source differs from its recorded checksum. Inspect history first.");
+        }
+        String published = match.publication().publishedFilename();
+        if (!published.equals(BookFileStore.normalizeRequestedTextFilename(published))) {
+            throw new BookExportException("The recorded publication filename is invalid.");
+        }
+        return new RestoreSource(source, published, expected, match.draftId());
+    }
+
     synchronized Optional<DraftManifest> findArchiveById(
             Path archiveDirectory,
             UUID draftId
@@ -635,11 +742,8 @@ final class DraftManifestStore {
         return found;
     }
 
-    private DraftReview adoptLegacy(Path draft, DraftManifest.Actor adopter) throws IOException {
-        DraftReview legacy = inspect(draft);
-        if (legacy.integrity() != DraftIntegrity.LEGACY_UNTRACKED) {
-            return legacy;
-        }
+    private DraftReview adoptLegacy(DraftReview legacy, DraftManifest.Actor adopter) throws IOException {
+        Path draft = legacy.draftPath();
         DraftManifest manifest = DraftManifest.adoptedLegacy(
                 Objects.requireNonNull(draftIds.get(), "draftIds returned null"),
                 clock.instant(),
@@ -649,7 +753,7 @@ final class DraftManifestStore {
         );
         createAtomically(legacy.manifestPath(), manifest);
         DraftReview adopted = inspect(draft);
-        if (adopted.integrity() != DraftIntegrity.VERIFIED) {
+        if (adopted.integrity() != DraftIntegrity.VERIFIED || !manifest.equals(adopted.manifest())) {
             throw new IOException("Legacy draft changed while it was being adopted.");
         }
         return adopted;
@@ -684,7 +788,7 @@ final class DraftManifestStore {
     static final class ReviewRejected extends IOException {
         private static final long serialVersionUID = 1L;
 
-        private ReviewRejected(String message) {
+        ReviewRejected(String message) {
             super(message);
         }
     }

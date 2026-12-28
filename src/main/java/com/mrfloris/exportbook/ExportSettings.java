@@ -30,8 +30,28 @@ record ExportSettings(
         boolean includeBookMetadata,
         ColorMode colorMode,
         int listPageSize,
-        boolean debugLogging
+        boolean debugLogging,
+        WorkflowPolicy policy
 ) {
+    ExportSettings(int configVersion, boolean directCompatibilityMode, WorkflowMode workflowMode,
+                   Path stagingDirectory, Path publishedDirectory, Path archiveDirectory, Path backupDirectory,
+                   Path transactionDirectory, PublishCollisionMode publishCollisionMode, String filenameFormat,
+                   boolean lowercaseFilenames, int maximumFilenameLength, boolean pagination, String paginationMarkup,
+                   boolean paginationOnFirstPage, String cmiDocumentHeader, boolean includeBookMetadata,
+                   ColorMode colorMode, int listPageSize, boolean debugLogging) {
+        this(configVersion, directCompatibilityMode, workflowMode, stagingDirectory, publishedDirectory,
+                archiveDirectory, backupDirectory, transactionDirectory, publishCollisionMode, filenameFormat,
+                lowercaseFilenames, maximumFilenameLength, pagination, paginationMarkup, paginationOnFirstPage,
+                cmiDocumentHeader, includeBookMetadata, colorMode, listPageSize, debugLogging, WorkflowPolicy.DEFAULT);
+    }
+
+    boolean strictApproval() { return policy.strictApproval(); }
+    int cooldownSeconds() { return policy.cooldownSeconds(); }
+    int maxFiles() { return policy.maxFiles(); }
+    int maxExportBytes() { return policy.maxExportBytes(); }
+    int maxStorageBytes() { return policy.maxStorageBytes(); }
+
+
     static final int SUPPORTED_CONFIG_VERSION = 3;
     private static final int MINIMUM_FILENAME_LENGTH = 16;
     private static final int MAXIMUM_FILENAME_LENGTH = 160;
@@ -43,6 +63,12 @@ record ExportSettings(
             FileConfiguration config,
             int rawConfigVersion
     ) throws IOException {
+        return load(dataDirectory, logger, config, rawConfigVersion, true);
+    }
+
+    static ExportSettings load(Path dataDirectory, Logger logger, FileConfiguration config,
+                               int rawConfigVersion, boolean initialize) throws IOException {
+        WorkflowPolicy policy = WorkflowPolicy.read(config);
         dataDirectory = dataDirectory.toAbsolutePath().normalize();
         if (rawConfigVersion > SUPPORTED_CONFIG_VERSION) {
             throw new IllegalArgumentException("config.yml uses unsupported future config-version "
@@ -73,7 +99,7 @@ record ExportSettings(
 
         Path stagingDirectory = validateDirectory(
                 resolveDirectory(dataDirectory, config.getString("staging-directory"), "staging"),
-                "Staging"
+                "Staging", initialize
         );
         Path publishedDirectory = validateDirectory(
                 resolveDirectory(
@@ -81,19 +107,19 @@ record ExportSettings(
                         config.getString("exported-books-directory"),
                         "~/plugins/CMI/CustomText/"
                 ),
-                "Published"
+                "Published", initialize
         );
         Path archiveDirectory = validateDirectory(
                 resolveDirectory(dataDirectory, config.getString("archive-directory"), "archive"),
-                "Archive"
+                "Archive", initialize
         );
         Path backupDirectory = validateDirectory(
                 resolveDirectory(dataDirectory, config.getString("backup-directory"), "backups"),
-                "Backup"
+                "Backup", initialize
         );
         Path transactionDirectory = validateDirectory(
                 new DirectoryResolution(dataDirectory.resolve("transactions"), dataDirectory),
-                "Transaction"
+                "Transaction", initialize
         );
         validateDistinctWorkflowDirectories(List.of(
                 stagingDirectory,
@@ -156,7 +182,7 @@ record ExportSettings(
                 config.getBoolean("book-meta", false),
                 colorMode,
                 listPageSize,
-                config.getBoolean("debug-logging", false)
+                config.getBoolean("debug-logging", false), policy
         );
     }
 
@@ -202,10 +228,22 @@ record ExportSettings(
         return new DirectoryResolution(resolved, dataDirectory);
     }
 
-    private static Path validateDirectory(DirectoryResolution resolution, String label) throws IOException {
+    private static Path validateDirectory(DirectoryResolution resolution, String label, boolean initialize) throws IOException {
         Path directory = resolution.path();
         if (resolution.containmentRoot() != null) {
             rejectSymbolicLinkComponents(resolution.containmentRoot(), directory, label);
+        }
+        if (!initialize) {
+            // Validate the closest existing ancestor without creating a directory or a probe.
+            Path ancestor = directory;
+            while (ancestor != null && Files.notExists(ancestor, LinkOption.NOFOLLOW_LINKS)) {
+                ancestor = ancestor.getParent();
+            }
+            if (ancestor == null || !Files.isDirectory(ancestor, LinkOption.NOFOLLOW_LINKS)
+                    || !Files.isWritable(ancestor) || !Files.isExecutable(ancestor)) {
+                throw new IOException(label + " directory or its parent is inaccessible.");
+            }
+            return ancestor.toRealPath().resolve(ancestor.relativize(directory)).normalize();
         }
         Files.createDirectories(directory);
         if (Files.isSymbolicLink(directory)) {
