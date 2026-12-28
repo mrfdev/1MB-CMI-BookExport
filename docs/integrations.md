@@ -9,24 +9,29 @@ do not control whether BookExport loads.
 
 | Component | Relationship | Verified target or tested version |
 | --- | --- | --- |
-| Paper | Required server and production API | Paper 26.3 `STABLE` build 263; compile API `26.3.build.263-stable` |
+| Paper | Required server and production API | Paper 26.4.1 `BETA` build 91; compile API `26.4.1.build.91-beta` |
 | Java | Required runtime and bytecode target | Java 25 class files; Oracle Java 27.0.1.1 used for the local smoke test |
-| CMI | Optional consumer of published CustomText files | CMI 9.8.12.0 tested |
-| CMILib | CMI's dependency, not BookExport's dependency | CMILib 1.6.1.4 tested alongside CMI |
-| PlaceholderAPI | Optional resolver used by CMI or other display plugins; no BookExport expansion | PlaceholderAPI 2.12.3 tested alongside CMI |
-| LuckPerms | Optional Bukkit permission provider | LuckPerms 5.5.92 tested |
-| Vault | No BookExport relationship | Omitted from the verification stack |
+| CMI | Optional consumer of published CustomText files | CMI 9.8.12.3 tested |
+| CMILib | CMI's dependency, not BookExport's dependency | CMILib 1.6.1.6 tested alongside CMI |
+| PlaceholderAPI | Optional resolver used by CMI or other display plugins; no BookExport expansion | PlaceholderAPI 2.12.4-DEV-270 tested alongside CMI |
+| LuckPerms | Optional Bukkit permission provider | LuckPerms 5.5.98 and 5.5.103 tested |
+| Vault | No BookExport relationship | Vault 1.7.4 file, 1.7.3-CMI embedded, included for CMI |
 
-The optional-plugin versions above describe the stack exercised on 2026-11-26.
+The release matrix uses standalone servers and integrated servers. The recorded
+stack uses LuckPerms 5.5.98 on both Paper builds. The maintained Library stack
+uses LuckPerms 5.5.103 for the main gameplay run on build 91 and a separate
+permission and queue test on compatibility build 90. All instances use synthetic
+players, fresh workflow roots and the same BookExport artifact.
+
 Zrips recommends pairing CMI 9.x with the current CMILib. The verified CMI JAR
 declares CMILib as a required plugin. [Zrips pairing guidance](https://www.zrips.net/cmilib/faq/)
 
 ## Paper and Adventure text
 
-Paper 26.3 stable build 263 supplies the server API and Adventure component types
+Paper 26.4.1 beta build 91 supplies the server API and Adventure component types
 used to read modern written-book pages and send chat components. BookExport targets
-Java 25 class files, compiles against `26.3.build.263-stable`, and declares
-`api-version: 26.3`; Spigot and earlier Paper/Minecraft versions are not supported.
+Java 25 class files, compiles against `26.4.1.build.91-beta`, and declares
+`api-version: 26.4.1`; Spigot and earlier Paper/Minecraft versions are not supported.
 
 The Paper-aligned Adventure API listed in the Gradle test configuration supports
 unit tests. BookExport does not bundle a separate Adventure runtime JAR.
@@ -71,7 +76,7 @@ administrator has deliberately resolved the publication state.
 Without CMI, BookExport can still stage, review, archive, back up, and write text
 files. The default published directory may be created even when CMI is absent, but
 there is no CMI viewer for those files. Successful publication and direct export
-show the `/cmi reload` hint when CMI is enabled. `/bookexport debug cmi` reports
+show the `/cmi reload` hint only when CMI is enabled and the operation finished without pending archive, manifest or journal work. `/bookexport debug cmi` reports
 the installed versions of CMI, CMILib, and PlaceholderAPI.
 
 CMI directives, action tags, and placeholder-looking text in an authored book are
@@ -106,6 +111,10 @@ BookExport checks Bukkit permission nodes. LuckPerms is an optional way to manag
 those nodes; BookExport does not call its API and does not require a particular
 permission plugin. Bukkit operator/default behavior applies when no external
 permission provider changes it.
+
+Use the actual server UUID for LuckPerms user commands, including Bedrock identities.
+Use a trusted local record when the player is offline. Reject ambiguous identities.
+BookExport stores player UUIDs in workflow metadata and never resolves account names online.
 
 Use [Permissions](permissions.md) as the authoritative node list. In particular,
 `bookexport.admin` excludes `bookexport.admin.replace`, so permission inheritance

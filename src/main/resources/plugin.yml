@@ -6,12 +6,7 @@ author: mrfloris
 website: '${sourceUrl}'
 description: Stages and publishes Minecraft books as UTF-8 text files, with a CMI CustomText profile.
 
-commands:
-  bookexport:
-    aliases: [bexport]
-    description: Stage or export the held book, or inspect and administer BookExport.
-    usage: /bookexport [export|stage|info|version|status|help|list|reload|debug|admin <status|list|review|approve|changes|publish|history|recovery|reload|debug>]
-
+# The Paper BasicCommand and its bexport alias are registered in onEnable.
 permissions:
   bookexport.admin:
     description: Grants all non-replacing BookExport administration and export capabilities.

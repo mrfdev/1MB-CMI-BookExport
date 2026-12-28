@@ -1,0 +1,68 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+// Read before clean removes build/libs. Also preserve failed numbers locally, even
+// if a checkout restores an older copy of the tracked high-water mark.
+def counter = file('gradle/build-number.txt')
+def attempts = file('.gradle/bookexport/attempts')
+def receipt = layout.buildDirectory.file('bookexport/compiled-number.txt').get().asFile
+def readNumber = { File f ->
+    String value = f.getText('UTF-8').trim()
+    if (!(value ==~ /[0-9]{3,}/)) {
+        throw new GradleException("Invalid BookExport build number in ${f}")
+    }
+    value.toInteger()
+}
+def highest = readNumber(counter)
+def inspect = { File directory, pattern ->
+    directory.listFiles()?.each { f ->
+        def match = pattern.matcher(f.name)
+        if (match.matches()) {
+            highest = Math.max(highest, match.group(1).toInteger())
+        }
+    }
+}
+inspect(attempts, ~/([0-9]{3,})/)
+inspect(file('docs/verification'), ~/build-([0-9]{3,})\.md/)
+inspect(layout.buildDirectory.dir('libs').get().asFile, ~/1MB-BookExport-v[\d.]+-([0-9]{3,})-j\d+-.+\.jar/)
+if (receipt.isFile()) {
+    highest = Math.max(highest, readNumber(receipt))
+}
+def nextNumber = String.format(Locale.ROOT, '%03d', Math.incrementExact(highest))
+ext.compiledNumber = providers.provider {
+    // When planning a clean build Gradle can query output names before the task runs.
+    receipt.isFile() ? receipt.getText('UTF-8').trim() : nextNumber
+}
+
+tasks.named('compileJava', JavaCompile) {
+    // A changed packaged resource or target needs a new compilation and number too.
+    inputs.files(sourceSets.main.resources)
+    inputs.files('build.gradle', 'settings.gradle', 'gradle/build-number.gradle', 'gradle/verification-metadata.xml')
+    outputs.file(receipt)
+    outputs.doNotCacheIf('Compile receipts are unique to this checkout') { true }
+    options.incremental = false
+    doFirst {
+        Files.createDirectories(attempts.toPath())
+        if (readNumber(counter) > highest) {
+            throw new GradleException('BookExport counter advanced concurrently. Recheck the highest number.')
+        }
+        Files.createFile(new File(attempts, nextNumber).toPath())
+        def updated = Files.createTempFile(counter.parentFile.toPath(), 'build-number-', '.tmp')
+        Files.writeString(updated, nextNumber + '\n')
+        Files.move(updated, counter.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        Files.deleteIfExists(receipt.toPath())
+        logger.lifecycle("Reserved BookExport build ${nextNumber} before compilation. Never reuse this number.")
+    }
+    doLast {
+        Files.createDirectories(receipt.parentFile.toPath())
+        Files.writeString(receipt.toPath(), nextNumber + '\n')
+    }
+}
+
+// Stale outputs after a failed compile must never acquire a new label.
+ext.requireCompiledNumber = {
+    if (!receipt.isFile() || readNumber(receipt) != readNumber(counter) || readNumber(receipt) < highest) {
+        throw new GradleException('No successful BookExport compile at the current build number.')
+    }
+    receipt.getText('UTF-8').trim()
+}

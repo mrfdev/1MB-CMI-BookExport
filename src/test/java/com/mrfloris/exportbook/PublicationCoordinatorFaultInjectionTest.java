@@ -88,6 +88,9 @@ class PublicationCoordinatorFaultInjectionTest {
 
         assertTrue(injected.get(), "The requested boundary must be reachable in this scenario.");
         assertPrivacy(context, result, failure);
+        if (result != null) {
+            assertFalse(result.complete(), "A partial publication must never trigger the CMI reload hint.");
+        }
 
         PublicationTransactionStore restartedStore = new PublicationTransactionStore(
                 context.settings().transactionDirectory(),
@@ -156,6 +159,7 @@ class PublicationCoordinatorFaultInjectionTest {
                 ACTOR
         );
 
+        assertTrue(result.complete());
         assertTrue(result.archived());
         assertFalse(result.hasArchiveWarning());
         assertFalse(result.hasManifestWarning());

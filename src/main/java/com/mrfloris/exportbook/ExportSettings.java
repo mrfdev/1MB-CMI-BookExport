@@ -1,7 +1,6 @@
 package com.mrfloris.exportbook;
 
 import org.bukkit.configuration.file.FileConfiguration;
-import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,11 +38,12 @@ record ExportSettings(
     private static final int MAXIMUM_LIST_PAGE_SIZE = 50;
 
     static ExportSettings load(
-            JavaPlugin plugin,
+            Path dataDirectory,
+            Logger logger,
             FileConfiguration config,
             int rawConfigVersion
     ) throws IOException {
-        Logger logger = plugin.getLogger();
+        dataDirectory = dataDirectory.toAbsolutePath().normalize();
         if (rawConfigVersion > SUPPORTED_CONFIG_VERSION) {
             throw new IllegalArgumentException("config.yml uses unsupported future config-version "
                     + rawConfigVersion + "; this build supports up to " + SUPPORTED_CONFIG_VERSION + '.');
@@ -72,26 +72,25 @@ record ExportSettings(
         ));
 
         Path stagingDirectory = validateDirectory(
-                resolveDirectory(plugin, config.getString("staging-directory"), "staging"),
+                resolveDirectory(dataDirectory, config.getString("staging-directory"), "staging"),
                 "Staging"
         );
         Path publishedDirectory = validateDirectory(
                 resolveDirectory(
-                        plugin,
+                        dataDirectory,
                         config.getString("exported-books-directory"),
                         "~/plugins/CMI/CustomText/"
                 ),
                 "Published"
         );
         Path archiveDirectory = validateDirectory(
-                resolveDirectory(plugin, config.getString("archive-directory"), "archive"),
+                resolveDirectory(dataDirectory, config.getString("archive-directory"), "archive"),
                 "Archive"
         );
         Path backupDirectory = validateDirectory(
-                resolveDirectory(plugin, config.getString("backup-directory"), "backups"),
+                resolveDirectory(dataDirectory, config.getString("backup-directory"), "backups"),
                 "Backup"
         );
-        Path dataDirectory = plugin.getDataFolder().toPath().toAbsolutePath().normalize();
         Path transactionDirectory = validateDirectory(
                 new DirectoryResolution(dataDirectory.resolve("transactions"), dataDirectory),
                 "Transaction"
@@ -170,11 +169,10 @@ record ExportSettings(
     }
 
     private static DirectoryResolution resolveDirectory(
-            JavaPlugin plugin,
+            Path dataDirectory,
             String configuredValue,
             String fallback
     ) {
-        Path dataDirectory = plugin.getDataFolder().toPath().toAbsolutePath().normalize();
         String value = valueOrDefault(configuredValue, fallback);
 
         if (value.startsWith("~/")) {

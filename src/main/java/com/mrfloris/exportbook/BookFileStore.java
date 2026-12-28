@@ -654,7 +654,9 @@ final class BookFileStore {
             String boundedBase = FilenameSanitizer.appendCollisionSuffix(
                     baseName,
                     suffix,
-                    maximumFilenameLength
+                    maximumFilenameLength,
+                    reservedCompanionSuffix,
+                    creationMarkerSuffix
             );
             String filename = boundedBase + ".txt";
             if (occupiedNames.contains(filename)
@@ -747,7 +749,8 @@ final class BookFileStore {
         String exactStem = FilenameSanitizer.appendCollisionSuffix(
                 safeStem,
                 "_" + transactionId,
-                HISTORY_FILENAME_LENGTH
+                HISTORY_FILENAME_LENGTH,
+                reserveManifestCompanion ? DraftManifestStore.MANIFEST_SUFFIX : null
         );
         Path target = directChild(historyDirectory, exactStem + ".txt");
         requireExactTargetAvailable(

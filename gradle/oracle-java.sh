@@ -34,13 +34,16 @@ bookexport_jdk_home() {
 BOOKEXPORT_BUILD_JAVA_HOME=$(bookexport_jdk_home 25 "${BOOKEXPORT_BUILD_JAVA_HOME:-}" BOOKEXPORT_BUILD_JAVA_HOME) || exit 1
 BOOKEXPORT_TEST_JAVA_HOME=$(bookexport_jdk_home 27 "${BOOKEXPORT_TEST_JAVA_HOME:-}" BOOKEXPORT_TEST_JAVA_HOME) || exit 1
 
-# Validate the JVM that starts Gradle. Settings also verifies the daemon and the test JVM.
-bookexport_settings=$("$BOOKEXPORT_BUILD_JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1) ||
-    bookexport_java_error "Cannot run $BOOKEXPORT_BUILD_JAVA_HOME/bin/java"
-bookexport_actual=$(printf '%s\n' "$bookexport_settings" | sed -n 's/^[[:space:]]*java.specification.version = //p')
-bookexport_vendor=$(printf '%s\n' "$bookexport_settings" | sed -n 's/^[[:space:]]*java.vendor = //p')
-[ "$bookexport_actual" = '25' ] && [ "$bookexport_vendor" = 'Oracle Corporation' ] ||
-    bookexport_java_error "BOOKEXPORT_BUILD_JAVA_HOME requires Oracle JDK 25. Found Java $bookexport_actual ($bookexport_vendor) at $BOOKEXPORT_BUILD_JAVA_HOME."
+bookexport_validate_jdk() {
+    bookexport_settings=$("$1/bin/java" -XshowSettings:properties -version 2>&1) ||
+        bookexport_java_error "Cannot run $1/bin/java"
+    bookexport_actual=$(printf '%s\n' "$bookexport_settings" | sed -n 's/^[[:space:]]*java.specification.version = //p')
+    bookexport_vendor=$(printf '%s\n' "$bookexport_settings" | sed -n 's/^[[:space:]]*java.vendor = //p')
+    [ "$bookexport_actual" = "$2" ] && [ "$bookexport_vendor" = 'Oracle Corporation' ] ||
+        bookexport_java_error "$3 requires Oracle JDK $2. Found Java $bookexport_actual ($bookexport_vendor) at $1."
+}
+bookexport_validate_jdk "$BOOKEXPORT_BUILD_JAVA_HOME" 25 BOOKEXPORT_BUILD_JAVA_HOME
+bookexport_validate_jdk "$BOOKEXPORT_TEST_JAVA_HOME" 27 BOOKEXPORT_TEST_JAVA_HOME
 
 JAVA_HOME=$BOOKEXPORT_BUILD_JAVA_HOME
 PATH=$JAVA_HOME/bin:$PATH

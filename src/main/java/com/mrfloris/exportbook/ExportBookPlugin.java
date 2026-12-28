@@ -1,27 +1,27 @@
 package com.mrfloris.exportbook;
 
-import org.bukkit.command.PluginCommand;
-import org.bukkit.configuration.InvalidConfigurationException;
-import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.util.Objects;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /** Paper lifecycle entry point for BookExport. */
 public final class ExportBookPlugin extends JavaPlugin {
-    private BuildInfo buildInfo;
-    private ExportSettings settings;
-    private BookExporter exporter;
-    private volatile String lastFailure = "none";
+    private WorkflowQueue queue;
+    private WorkflowRuntime runtime;
+    private WorkflowSuggestions suggestions = WorkflowSuggestions.EMPTY;
+    private boolean refreshRequested;
+    private long refreshedAt;
+    private String lastFailure = "none";
 
     /** Constructor used by Paper's plugin loader. */
     public ExportBookPlugin() {
@@ -30,27 +30,22 @@ public final class ExportBookPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
-        buildInfo = BuildInfo.load(this);
-        saveDefaultConfig();
-
-        try {
-            settings = loadValidatedSettings();
-        } catch (IOException | IllegalArgumentException exception) {
-            getLogger().log(Level.SEVERE, "BookExport configuration is invalid; disabling the plugin.", exception);
+        queue = new WorkflowQueue();
+        registerCommand("bookexport", "Stage or export the held book, or inspect and administer BookExport.",
+                List.of("bexport"), new BookExportCommand(this));
+        Path folder = getDataFolder().toPath();
+        Logger logger = getLogger();
+        queue.submit(() -> true, () -> WorkflowRuntime.load(folder, logger, true), this::start, failure -> {
+            logger.log(Level.SEVERE, "BookExport configuration is invalid. Disabling the plugin.", failure);
             getServer().getPluginManager().disablePlugin(this);
-            return;
-        }
+        });
+        getServer().getScheduler().runTaskTimer(this, this::tick, 1L, 1L);
+    }
 
-        exporter = new BookExporter(this);
-        logRecoverySummary(exporter.recoveryReport());
-        BookExportCommand commandHandler = new BookExportCommand(this, exporter);
-        PluginCommand command = Objects.requireNonNull(
-                getCommand("bookexport"),
-                "bookexport command is missing from plugin.yml"
-        );
-        command.setExecutor(commandHandler);
-        command.setTabCompleter(commandHandler);
-
+    private void start(WorkflowRuntime loaded) {
+        install(loaded);
+        BuildInfo buildInfo = buildInfo();
+        ExportSettings settings = settings();
         getLogger().info(() -> "Enabled BookExport " + buildInfo.version()
                 + " build " + buildInfo.buildNumber()
                 + " (Java " + buildInfo.javaTarget()
@@ -64,32 +59,135 @@ public final class ExportBookPlugin extends JavaPlugin {
                 + ", published=" + settings.publishedDirectory() + ")");
     }
 
+    private void install(WorkflowRuntime loaded) {
+        runtime = loaded;
+        updateSuggestions(loaded.suggestions());
+        logRecoverySummary(loaded.recovery());
+        clearLastFailure();
+    }
+
     @Override
     public void onDisable() {
+        runtime = null;
+        suggestions = WorkflowSuggestions.EMPTY;
+        if (queue != null && !queue.shutdown(Duration.ofSeconds(5))) {
+            getLogger().severe("Workflow worker did not stop cleanly. Inspect the recovery journal before retrying.");
+        }
         getLogger().info("BookExport disabled.");
     }
 
-    void reloadRuntimeSettings() throws IOException {
-        try {
-            ExportSettings candidate = loadValidatedSettings();
-            settings = candidate;
-            logRecoverySummary(exporter.recoveryReport());
-            clearLastFailure();
-        } catch (IOException | IllegalArgumentException exception) {
-            recordFailure("Configuration reload failed: " + exception.getMessage());
-            if (exception instanceof IOException ioException) {
-                throw ioException;
-            }
-            throw new IOException(exception.getMessage(), exception);
+    private void tick() {
+        queue.tick();
+        if (ready() && refreshRequested && queue.idle()) {
+            refreshRequested = false;
+            BookExporter exporter = runtime.exporter();
+            queue.submit(() -> true, () -> WorkflowSuggestions.read(exporter, exporter.recoveryReport()),
+                    this::updateSuggestions, error -> {
+                        updateSuggestions(WorkflowSuggestions.EMPTY);
+                        getLogger().log(Level.WARNING, "Unable to refresh command suggestions.", error);
+                    });
         }
     }
 
+    private void updateSuggestions(WorkflowSuggestions updated) {
+        suggestions = updated;
+        refreshedAt = System.nanoTime();
+    }
+
+    WorkflowSuggestions suggestions() {
+        // Coalesce tab requests. An external edit becomes visible on the next
+        // refresh without a directory walk or checksum computation on this thread.
+        if (System.nanoTime() - refreshedAt >= Duration.ofSeconds(3).toNanos()) {
+            refreshRequested = true;
+        }
+        return suggestions;
+    }
+
+    boolean ready() {
+        return runtime != null;
+    }
+
     ExportSettings settings() {
-        return settings;
+        return runtime.exporter().settings();
     }
 
     BuildInfo buildInfo() {
-        return buildInfo;
+        return runtime.build();
+    }
+
+    @FunctionalInterface
+    interface Operation<T> {
+        T run(BookExporter exporter) throws BookExportException;
+    }
+
+    <T> void query(CommandSender sender, String permission, Operation<T> operation, Consumer<T> success) {
+        submit(sender, permission, null, false, operation, success);
+    }
+
+    <T> void query(CommandSender sender, String permission, String extraPermission,
+                   Operation<T> operation, Consumer<T> success) {
+        submit(sender, permission, extraPermission, false, operation, success);
+    }
+
+    <T> void change(CommandSender sender, String permission, String extraPermission,
+                    Operation<T> operation, Consumer<T> success) {
+        submit(sender, permission, extraPermission, true, operation, success);
+    }
+
+    private <T> void submit(CommandSender sender, String permission, String extraPermission, boolean mutation,
+                            Operation<T> operation, Consumer<T> success) {
+        BookExporter exporter = runtime.exporter();
+        enqueue(sender, permission, extraPermission, () -> operation.run(exporter), success, failure -> {
+            String message;
+            if (failure instanceof BookExportException) {
+                message = failure.getMessage();
+            } else {
+                message = "Workflow operation failed. Inspect the server log and recovery journal before retrying.";
+                getLogger().log(Level.SEVERE, message, failure);
+            }
+            recordFailure(message);
+            sender.sendMessage(Messages.error(message));
+        });
+        if (mutation) {
+            refreshRequested = true;
+        }
+    }
+
+    void reloadRuntimeSettings(CommandSender sender, String permission) {
+        Path folder = getDataFolder().toPath();
+        Logger logger = getLogger();
+        enqueue(sender, permission, null, () -> WorkflowRuntime.load(folder, logger, false), loaded -> {
+            install(loaded);
+            sender.sendMessage(Messages.success("Configuration reloaded and validated."));
+        }, failure -> {
+            recordFailure("Configuration reload failed: " + failure.getMessage());
+            logger.warning("Configuration reload rejected: " + failure.getMessage());
+            sender.sendMessage(Messages.error(
+                    "Configuration reload failed; the previous runtime settings remain active."
+            ));
+        });
+    }
+
+    private <T> void enqueue(CommandSender sender, String permission, String extraPermission,
+                             Callable<T> operation, Consumer<T> success, Consumer<Throwable> failure) {
+        WorkflowRuntime expected = runtime;
+        boolean queued = queue.submit(() -> {
+            if (sender instanceof Player player && (!player.isOnline()
+                    || getServer().getPlayer(player.getUniqueId()) != player)) {
+                return false;
+            }
+            if (!sender.hasPermission(permission) || (extraPermission != null && !sender.hasPermission(extraPermission))) {
+                return false;
+            }
+            if (expected != runtime) {
+                sender.sendMessage(Messages.error("Configuration changed. Repeat the command with the new settings."));
+                return false;
+            }
+            return true;
+        }, operation, success, failure);
+        if (!queued) {
+            sender.sendMessage(Messages.error("BookExport is busy. Please try again later."));
+        }
     }
 
     Optional<String> pluginVersion(String pluginName) {
@@ -110,30 +208,6 @@ public final class ExportBookPlugin extends JavaPlugin {
 
     void clearLastFailure() {
         lastFailure = "none";
-    }
-
-    private ExportSettings loadValidatedSettings() throws IOException {
-        File configFile = new File(getDataFolder(), "config.yml");
-        YamlConfiguration candidate = new YamlConfiguration();
-        try {
-            candidate.load(configFile);
-        } catch (InvalidConfigurationException exception) {
-            throw new IOException("config.yml contains invalid YAML.", exception);
-        }
-        int rawConfigVersion = candidate.contains("config-version", true)
-                ? candidate.getInt("config-version")
-                : 1;
-
-        try (InputStream input = getResource("config.yml")) {
-            if (input == null) {
-                throw new IOException("The packaged config.yml resource is missing.");
-            }
-            try (Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
-                candidate.setDefaults(YamlConfiguration.loadConfiguration(reader));
-            }
-        }
-
-        return ExportSettings.load(this, candidate, rawConfigVersion);
     }
 
     private void logRecoverySummary(PublicationRecoveryReport report) {

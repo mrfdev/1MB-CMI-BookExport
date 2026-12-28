@@ -13,7 +13,7 @@ exist.
 
 | Key | Packaged default | Accepted values and exact behavior |
 | --- | --- | --- |
-| `config-version` | `3` | Positive schema number. Version 3 is current. A missing key is treated as version 1, and any positive version below 3 enters direct compatibility mode. A value above 3 or below 1 is rejected. |
+| `config-version` | `3` | Positive schema number. Version 3 is current. In a nonempty file a missing key is treated as version 1, and any positive version below 3 enters direct compatibility mode. A value above 3 or below 1 is rejected. |
 | `workflow-mode` | `staged` | `staged` or `direct` for version 3. In `staged`, normal exports create drafts. In `direct`, normal exports write immediately to the published directory. `/bookexport stage` always stages. Older compatibility configurations always run in `direct`, regardless of this key. |
 | `staging-directory` | `staging` | Directory for staged `.txt` drafts and their manifest sidecars. |
 | `archive-directory` | `archive` | Directory for timestamped copies of successfully published drafts and finalized manifest history. |
@@ -22,7 +22,7 @@ exist.
 | `publish-collision-mode` | `fail` | `fail`, `unique`, or `replace-with-backup`; `replace` is also accepted as an alias for `replace-with-backup`. This is used only when `/bookexport admin publish` omits a mode. Prefer the canonical `replace-with-backup` value in configuration. |
 | `filename-format` | `%title%` | Template used before filename normalization and safety filtering. A null, blank, or missing value falls back to `%title%`. |
 | `lowercase-filenames` | `true` | Lowercase generated filenames. This is recommended because CMI CustomText names are treated case-insensitively. |
-| `maximum-filename-length` | `96` | Maximum filename base length in Unicode code points, before `.txt`. Values are clamped to `16`–`160` with a warning. A conservative 251-byte UTF-8 base limit can shorten the result further. |
+| `maximum-filename-length` | `96` | Maximum filename base length in Unicode code points, before `.txt`. Values are clamped to `16`–`160` with a warning. Each component has a 255-byte UTF-8 budget including `.txt`. Staged and archived names reserve the longest companion suffix. Collision counters and the archive UUID are preserved when shortening a base. |
 | `pagination` | `true` | When enabled, insert `pagination-markup` at page boundaries. When disabled, separate later Minecraft pages with one blank line instead. |
 | `pagination-markup` | `<NextPage>` | Marker inserted between pages. `%pageNumber%` and `%pages%` are replaced for each boundary. A null, blank, or missing value falls back to `<NextPage>`. |
 | `pagination-on-first-page` | `false` | Also insert `pagination-markup` before page 1. Keep this `false` for normal CMI output; enable it only when the configured markup is a visible page heading rather than CMI's separator. |
@@ -128,10 +128,12 @@ Use:
 /bookexport admin reload
 ```
 
-The command rereads YAML into a new configuration object, applies packaged defaults,
+An empty, malformed or symbolic-link configuration is rejected. Only startup creates
+a missing file. A missing file during reload leaves the running settings intact.
+
+The worker rereads YAML into a new configuration object, applies packaged defaults,
 validates every value, all four configurable workflow directories, and the fixed
-transaction directory, and swaps runtime settings
-only after the complete candidate succeeds. Successful reload clears the recorded
+transaction directory. The server thread installs the new workflow only after validation succeeds. Commands still waiting under the old settings must be issued again. Successful reload clears the recorded
 last failure. Invalid YAML, unsupported schema values, invalid workflow or collision
 values, unsafe or overlapping paths, and unwritable directories reject the candidate;
 the last working settings stay active and the failure is recorded for diagnostics.

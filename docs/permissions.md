@@ -8,6 +8,11 @@ roles or explicitly deny a child permission.
 administration default to operators. Destructive replacement defaults to false and
 is deliberately excluded from the master permission.
 
+Use a verified server UUID for every LuckPerms user grant or removal. For online
+players use their current server UUID. For offline players require a unique match
+in trusted local records, preserving any Floodgate prefix. Never substitute a
+nickname or infer a UUID from the name.
+
 ## Current Permissions
 
 | Permission | Default | Purpose |

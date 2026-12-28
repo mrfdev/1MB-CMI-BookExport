@@ -316,7 +316,7 @@ class DraftManifestStoreTest {
         assertEquals(2L, changes.manifest().revision());
         assertFalse(changes.manifest().reviewDecision().implicit());
         assertThrows(
-                IOException.class,
+                DraftManifestStore.ReviewRejected.class,
                 () -> store.verifyOrAdoptBeforePublish(created.draftPath(), REVIEWER)
         );
 
@@ -381,7 +381,7 @@ class DraftManifestStoreTest {
         Files.writeString(created.draftPath(), CONTENT + " changed", StandardCharsets.UTF_8);
 
         assertThrows(
-                IOException.class,
+                DraftManifestStore.ReviewRejected.class,
                 () -> store.verifyOrAdoptBeforePublish(created.draftPath(), REVIEWER)
         );
         DraftManifest unchangedManifest = new DraftManifestCodec().read(created.manifestPath());

@@ -1,7 +1,5 @@
 package com.mrfloris.exportbook;
 
-import org.bukkit.plugin.java.JavaPlugin;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Properties;
@@ -21,32 +19,36 @@ record BuildInfo(
         String docsUrl,
         String sourceUrl
 ) {
-    private static final String CANONICAL_DOCS_URL =
-            "https://docs.1moreblock.com/custom-server-plugins/bookexport/";
-
-    static BuildInfo load(JavaPlugin plugin) {
+    static BuildInfo load() throws IOException {
         Properties properties = new Properties();
-        try (InputStream input = plugin.getResource("build-info.properties")) {
-            if (input != null) {
-                properties.load(input);
+        try (InputStream input = BuildInfo.class.getResourceAsStream("/build-info.properties")) {
+            if (input == null) {
+                throw new IOException("Missing build-info.properties in BookExport.");
             }
-        } catch (IOException exception) {
-            plugin.getLogger().warning("Unable to read build-info.properties: " + exception.getMessage());
+            properties.load(input);
+        }
+        for (String key : new String[] {
+                "version", "buildNumber", "artifactFileName", "javaTarget", "paperTarget", "paperApiVersion",
+                "paperBuild", "paperChannel", "paperServerJarFileName", "paperServerSha256", "docsUrl", "sourceUrl"
+        }) {
+            if (properties.getProperty(key, "").isBlank()) {
+                throw new IOException("Invalid build-info.properties entry: " + key);
+            }
         }
 
         return new BuildInfo(
-                properties.getProperty("version", plugin.getPluginMeta().getVersion()),
-                properties.getProperty("buildNumber", "unknown"),
-                properties.getProperty("artifactFileName", "unknown"),
-                properties.getProperty("javaTarget", "unknown"),
-                properties.getProperty("paperTarget", "unknown"),
-                properties.getProperty("paperApiVersion", "unknown"),
-                properties.getProperty("paperBuild", "unknown"),
-                properties.getProperty("paperChannel", "unknown"),
-                properties.getProperty("paperServerJarFileName", "unknown"),
-                properties.getProperty("paperServerSha256", "unknown"),
-                properties.getProperty("docsUrl", CANONICAL_DOCS_URL),
-                properties.getProperty("sourceUrl", plugin.getPluginMeta().getWebsite())
+                properties.getProperty("version"),
+                properties.getProperty("buildNumber"),
+                properties.getProperty("artifactFileName"),
+                properties.getProperty("javaTarget"),
+                properties.getProperty("paperTarget"),
+                properties.getProperty("paperApiVersion"),
+                properties.getProperty("paperBuild"),
+                properties.getProperty("paperChannel"),
+                properties.getProperty("paperServerJarFileName"),
+                properties.getProperty("paperServerSha256"),
+                properties.getProperty("docsUrl"),
+                properties.getProperty("sourceUrl")
         );
     }
 }

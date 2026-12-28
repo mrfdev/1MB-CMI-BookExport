@@ -1,10 +1,10 @@
 # BookExport
 
-BookExport is a Paper 26.3 administration plugin that turns a written book or book and quill into a UTF-8 `.txt` file. Its CMI output profile preserves Minecraft page order, colors, decorations, blank lines, Unicode text, and placeholder-looking tokens while producing valid CMI CustomText pagination.
+BookExport is a Paper 26.4.1 administration plugin that turns a written book or book and quill into a UTF-8 `.txt` file. Its CMI output profile preserves Minecraft page order, colors, decorations, blank lines, Unicode text, and placeholder-looking tokens while producing valid CMI CustomText pagination.
 
-Fresh installations use a review-first workflow: an author stages a draft, a trusted administrator reviews it, and an administrator publishes it into CMI's CustomText directory. Existing version 2 configurations continue in direct compatibility mode until an administrator deliberately migrates them.
+Fresh installations use a review-first workflow. An author stages a draft, a trusted administrator reviews it, and an administrator publishes it into CMI's CustomText directory. Existing version 1 and 2 configurations continue in direct compatibility mode until an administrator deliberately migrates them.
 
-The 2.0.2 release modernizes the original 1.21 plugin with Java 25 bytecode, stable Paper 26.3 APIs, Adventure messages, Gradle, correct CMI pagination, granular permissions, validated workflow directories, collision-safe publication, content-free draft manifests, a durable publication journal with read-only recovery inspection, diagnostics, and regression tests.
+BookExport 2.0.3 targets Paper 26.4.1. It registers commands through Paper BasicCommand, moves workflow I/O off the server thread and preserves room for manifest and recovery filenames on long Unicode exports. The repository's `CHANGELOG.md` covers the upgrade.
 
 Canonical player documentation: [docs.1moreblock.com/custom-server-plugins/bookexport/](https://docs.1moreblock.com/custom-server-plugins/bookexport/)
 
@@ -12,14 +12,15 @@ Canonical player documentation: [docs.1moreblock.com/custom-server-plugins/booke
 
 | Component | Supported target |
 | --- | --- |
-| Server | Paper 26.3 only |
-| Compile API | `io.papermc.paper:paper-api:26.3.build.263-stable` |
-| Server release | Paper 26.3 STABLE build 263 (`paper-26.3-263.jar`) |
+| Server | Paper 26.4.1 only |
+| Compile API | `io.papermc.paper:paper-api:26.4.1.build.91-beta` |
+| Maintained server | Paper 26.4.1 BETA build 91 (`paper-26.4.1-91.jar`) |
+| Also tested | Paper 26.4.1 compatibility build 90, using the same plugin JAR |
 | Java bytecode | Java 25 |
 | Compiler | Oracle JDK 25.0.5.1 |
 | Test and local smoke JVM | Oracle JDK 27.0.1.1 |
-| Build tool | Gradle 9.8.2 wrapper |
-| BookExport | `2.0.2` (release build `021`) |
+| Build tool | Gradle 9.9.4 wrapper |
+| BookExport | `2.0.3` (release build `025`) |
 
 Older Minecraft, Paper, Spigot, and Java releases are intentionally unsupported.
 
@@ -91,36 +92,31 @@ The verification stack uses these optional plugins.
 
 | Plugin | Tested version | Relationship to BookExport |
 | --- | --- | --- |
-| CMI | 9.8.12.0 | Optional consumer of published CustomText files |
-| CMILib | 1.6.1.4 | CMI's dependency, not BookExport's dependency |
-| PlaceholderAPI | 2.12.3 | Optional; CMI can resolve preserved tokens at display time |
-| LuckPerms | 5.5.92 | Optional Bukkit permission provider |
+| CMI | 9.8.12.3 | Optional consumer of published CustomText files |
+| CMILib | 1.6.1.6 | CMI's dependency, not BookExport's dependency |
+| PlaceholderAPI | 2.12.4-DEV-270 | Optional; CMI can resolve preserved tokens at display time |
+| LuckPerms | 5.5.98 and 5.5.103 | Optional Bukkit permission provider |
+| Vault | 1.7.4 filename, 1.7.3-CMI embedded | Present for the CMI stack only |
 
 Do not add these plugins to BookExport's Gradle dependencies unless BookExport later begins calling their APIs.
 
 ## Installation
 
-1. Build the plugin:
+The verified main file is `build/libs/1MB-BookExport-v2.0.3-025-j25-26.4.1.jar`. Use `./gradlew verifyReleaseMetadata` to verify the retained artifacts before an authorized installation. A clean compile creates a new candidate and consumes a new number.
 
-   ```bash
-   ./gradlew clean build --warning-mode all
-   ```
+1. Schedule a clean stop and suspend other writers. Back up the existing plugin, data, transaction journals and published text as one set. Include CMI CustomText even on a first install.
+2. With the server stopped, place only the verified main JAR in `plugins/`. Move any previous BookExport JAR out of plugin discovery. Keep the sources and Javadoc JARs outside the server.
+3. Start Paper and wait for BookExport's own enabled line. Check `/version BookExport`, `/bookexport info`, `/bexport version` and `/bookexport admin status`. Confirm the artifact, workflow, five writable directories and a clear recovery journal.
+4. Fresh configurations use version 3, staged mode and collision policy `fail`. Existing version 1 and 2 files retain direct behavior until [deliberate migration](#migrating-a-version-2-configuration). No files are moved during migration.
 
-2. Copy `build/libs/1MB-BookExport-v2.0.2-021-j25-26.3.jar` to the Paper 26.3 server's `plugins/` directory.
-3. Remove any older BookExport JAR so Paper does not discover two copies.
-4. Restart Paper cleanly. Do not use Bukkit `/reload` or a hot-reload plugin.
-5. Confirm `/version BookExport` reports `2.0.2`.
-6. Confirm `/bookexport info` or `/bookexport version` reports build `021`, the exact stable API, and opens the canonical player documentation.
-7. Run `/bookexport admin status` and verify config version 3, workflow `staged`, five writable workflow/transaction directories, collision mode `fail`, and a clear recovery journal.
-
-If the server already has a version 2 `config.yml`, BookExport intentionally starts in direct compatibility mode. It does not rewrite the config or move existing files. Follow [Migrating a version 2 configuration](#migrating-a-version-2-configuration) when ready to enable staged-by-default exports.
+See [installation and rollback](docs/installation.md) for the complete procedure. Never hot-reload the plugin.
 
 ## Admin-player quick start
 
-1. Give a trusted staff player the non-replacing master node:
+1. Give a trusted staff player the non-replacing master node using their verified server UUID. Use the connected player's actual UUID or a trusted local server record, including for Floodgate players. Stop if the identity is ambiguous.
 
    ```text
-   /lp user <player> permission set bookexport.admin true
+   /lp user <server-uuid> permission set bookexport.admin true
    ```
 
 2. Put a written book or book and quill in the player's main hand.
@@ -470,7 +466,7 @@ The format follows the official [CMI CustomText documentation](https://www.zrips
 
 ## Minecraft book limits and fidelity
 
-Paper 26.3 exposes writable books with up to 100 pages and up to 1,024 Java UTF-16 code units per editable page. Signed titles are limited to 32 characters. Visible page capacity is not a fixed character count: it depends on glyph width, formatting, wrapping, and line breaks.
+Paper 26.4.1 exposes writable books with up to 100 pages and up to 1,024 Java UTF-16 code units per editable page. Signed titles are limited to 32 characters. Visible page capacity is not a fixed character count: it depends on glyph width, formatting, wrapping, and line breaks.
 
 BookExport therefore:
 
@@ -504,7 +500,7 @@ BookExport therefore:
 | `list-page-size` | `10` | Filenames shown per list page, clamped to 1-50 |
 | `debug-logging` | `false` | Add content-free stage/direct-export statistics; review and publication audit metadata is logged independently |
 
-Build 021 keeps `config-version: 3` and adds no journal, manifest, or approval configuration keys. Managed sidecars and the fixed internal transaction directory are automatic, and explicit approval remains recommended rather than globally required so unchanged `unreviewed` and legacy drafts keep their compatible publication behavior.
+Build 025 keeps `config-version: 3` and adds no journal, manifest, or approval configuration keys. Managed sidecars and the fixed internal transaction directory are automatic, and explicit approval remains recommended rather than globally required so unchanged `unreviewed` and legacy drafts keep their compatible publication behavior.
 
 ### Path resolution and validation
 
@@ -560,7 +556,7 @@ Hex input is validated before conversion. Malformed sequences are treated as tex
 - Whitespace becomes a single underscore.
 - Windows reserved device names are prefixed safely.
 - The configured length limit, including collision suffixes, is applied by Unicode code point.
-- The final `.txt` component also stays within a conservative 255-byte UTF-8 filesystem limit.
+- Each generated filename fits within 255 UTF-8 bytes, including `.txt`, any collision suffix and the longest applicable companion suffix. Archived drafts also retain the full transaction UUID. Existing filenames are left in place.
 - CMI filenames are lowercase by default.
 - Existing names are checked case-insensitively.
 - Draft and direct writes are fully written to a temporary file before a no-replace move and receive `_1`, `_2`, and later suffixes when needed.
@@ -587,53 +583,46 @@ Hex input is validated before conversion. Malformed sequences are treated as tex
 
 ## Building and testing
 
-Run the full build, including the automated tests and release verification:
+Run the canonical build from the project root. Preserve any previous release files and checksums outside `build/` first.
 
 ```bash
 ./gradlew clean build --warning-mode all
 ```
 
-On macOS the wrapper resolves installed Oracle JDKs with
-`/usr/libexec/java_home -F -v 25` and `/usr/libexec/java_home -F -v 27` each time.
-The Gradle process, main and test compilation, and Javadocs use JDK 25.
-Both source sets compile to Java 25 bytecode. The normal `test` task forks JUnit
-on Oracle JDK 27. Use `./gradlew test --warning-mode all` to run the tests separately.
+The wrapper resolves `/usr/libexec/java_home -F -v 25` and `/usr/libexec/java_home -F -v 27` on every macOS invocation. Override the installed locations with `BOOKEXPORT_BUILD_JAVA_HOME` and `BOOKEXPORT_TEST_JAVA_HOME` when necessary. Both must identify complete Oracle JDKs of the stated majors. Gradle and Javadoc use Oracle JDK 25. The main and test compilers use `--release 25`. JUnit and local Paper instances run on Oracle JDK 27. Gradle toolchain auto-detection and downloads stay disabled. Set `BOOKEXPORT_TEST_TMPDIR` to a private, writable case-sensitive directory for the two case-variant manifest tests on macOS.
 
-Set `BOOKEXPORT_BUILD_JAVA_HOME` and `BOOKEXPORT_TEST_JAVA_HOME` to select
-other installed Oracle JDK homes or to build outside macOS. The wrapper validates
-both homes and disables automatic JDK discovery and downloads. Gradle pins
-the Paper API and checks the artifacts and release values in maintained docs.
+The Gradle wrapper pins its distribution checksum. Dependency verification is strict for artifacts and metadata. Use `./gradlew resolveVerifiedDependencies --offline` to check a populated cache. Review checksum changes separately against trusted artifacts and the Paperclip API entry. Never turn verification off for a build. The current test framework is JUnit 6.1.3. The Paper-aligned Adventure version is 5.2.0.
 
-The main artifact uses this naming scheme:
+### Permanent build numbering
 
-```text
-1MB-BookExport-v<version>-<build>-j<java>-<minecraft>.jar
-```
+- Before **every plugin compile**, including a fix, failed attempt, or deliberate recompile, allocate the next unused number above all known attempted, packaged, delivered and deployed builds. Check other worktrees, archives and verification records first. Reconcile higher external evidence into `gradle/build-number.txt` before invoking Gradle and serialize builds across checkouts.
+- The tracked counter stores the highest consumed number. The `compileJava` task reserves the next number before the compiler runs, including a local attempt marker outside the clean directory. If a requested build fails before the hook runs, retire that number manually in the counter before retrying. Never decrement it or fill gaps.
+- The successful compilation supplies the number for `1MB-BookExport-v<version>-<build>-j<java>-<minecraft>.jar`, the manifest and `build-info.properties`. Use at least three digits. `plugin.yml` retains the semantic version. Never relabel a previous JAR or use a commit count.
+- Testing or inspecting unchanged artifacts consumes no number. A normal `./gradlew test` can trigger compilation when inputs have changed. `./gradlew verifyReleaseMetadata` checks retained JARs, checksums and current docs without building. `./gradlew verifyPaperFixtures` checks the supplied `BOOKEXPORT_PAPER_90_JAR` and `BOOKEXPORT_PAPER_91_JAR` files and their API pins without starting Paper.
+- The canonical build checks each new candidate, writes `build/libs/SHA256SUMS` and checks documentation for the last accepted release. After both isolated server runs, update `gradle/release.properties`, release documentation, the changelog and `docs/verification/` together. Verify the retained bytes again. Keep historical records and licensed test material separate.
 
-Build `021` is the current monotonic BookExport release build. Release build numbers are intentionally independent of Git commit counts so an uncommitted release candidate does not need an artificial commit sequence.
+### Build 025 verification
 
-### Build 021 verification
+The maintained server is Paper 26.4.1 BETA build 91 (`paper-26.4.1-91.jar`) with SHA-256
+`c96f71504de828fc0faa5999668722d7b9c895959880eb29661a35916200ca8f`.
+The compatibility build 90 server SHA-256 is
+`4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d`.
 
-Pinned server: Paper 26.3 STABLE build 263 (`paper-26.3-263.jar`), SHA-256
-`949a1b05063d5bfd9ca324509d1d4726f2051e5bc81bc5f6f5d96f56f3a6e392`.
+The main artifact has SHA-256 `b3c8e94a3353ad032a85ed2d6ffc2c53df2caa34c461b6b5526e213a8784090e`.
 
-Main artifact SHA-256: `a4c2b9300e865b3777030e8c1a8c4a16c5fc0fdada93b3b1dad6fb3c0dd4145e`.
+The final suite passed 282 tests with no skips. Standalone and CMI-integrated runs on both Paper builds passed gameplay, shutdown and restart checks. The [full verification record](docs/verification/build-025.md) covers the exact dependencies, refusal and recovery tests, and remaining limitations. Earlier evidence stays under [release verification](docs/verification/).
 
-See the [full verification record](docs/verification/build-021.md) for test results,
-the exercised integrations, and runtime checks. Historical results are retained under
-[release verification](docs/verification/).
-
-For runtime validation, use the repository's [beta tester checklist](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/checklist-bookexport.md). Planned hardening and feature ideas remain in the source repository's [feature backlog](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/feature-improvements-bookexport.md); neither project-management file is copied into the central player-documentation namespace.
+For runtime validation, use the [beta tester checklist](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/checklist-bookexport.md). The [feature backlog](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/feature-improvements-bookexport.md) covers proposed work. Both files stay in the source repository outside the central player-documentation namespace.
 
 ## Troubleshooting
 
 ### Paper says the plugin was built for a newer Java version
 
-Paper 26.3 requires Java 25 or newer. Confirm `java -version` for the process that starts Paper.
+Paper 26.4.1 requires Java 25 or newer. Confirm `java -version` for the process that starts Paper.
 
 ### BookExport does not load on an older server
 
-This release declares `api-version: 26.3` intentionally. Older servers are unsupported.
+This release declares `api-version: 26.4.1` intentionally. Older servers are unsupported.
 
 ### The writable book will not export without a title
 

@@ -217,7 +217,7 @@ final class DraftManifestStore {
         }
         requireReviewable(current);
         if (current.manifest().reviewStatus() == DraftReviewStatus.CHANGES_REQUESTED) {
-            throw new IOException("This draft has requested changes and may not be published.");
+            throw new ReviewRejected("This draft has requested changes and may not be published.");
         }
         if (current.manifest().reviewStatus() == DraftReviewStatus.UNREVIEWED) {
             DraftManifest updated = current.manifest().withReview(
@@ -680,8 +680,20 @@ final class DraftManifestStore {
         return new DraftReview(draft, sidecar, manifest, actual, integrity);
     }
 
+    /** An intact review record can deliberately prevent publication without a storage failure. */
+    static final class ReviewRejected extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        private ReviewRejected(String message) {
+            super(message);
+        }
+    }
+
     private static void requireReviewable(DraftReview review) throws IOException {
         requireExistingTrackedDraft(review);
+        if (review.integrity() == DraftIntegrity.CONTENT_CHANGED) {
+            throw new ReviewRejected("Draft integrity is content_changed. Review and approve the changed bytes first.");
+        }
         if (review.integrity() != DraftIntegrity.VERIFIED) {
             throw new IOException("Draft integrity is " + review.integrity().name().toLowerCase(java.util.Locale.ROOT)
                     + "; publication fails closed.");

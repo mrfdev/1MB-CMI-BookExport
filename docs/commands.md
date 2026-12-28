@@ -1,6 +1,6 @@
 # Commands
 
-The registered command is `/bookexport`; `/bexport` is an alias for every route.
+Paper registers `/bookexport` and its `/bexport` alias through `BasicCommand` during enable. Both names support every route.
 Help and tab completion are permission-aware. Commands described as
 console/player can be run by either sender type.
 
@@ -98,12 +98,28 @@ A rejected configuration reload leaves the previously validated runtime settings
 active. Installing or updating the plugin JAR still requires a clean server
 restart; Bukkit `/reload` and hot-reload plugin managers are unsupported.
 
+## Timing and safe retries
+
+Wait for the BookExport enabled message. During startup, commands report that
+initialization is still in progress. Held books are copied into immutable snapshots
+on the server thread. A single worker handles rendering, file operations and
+verification. The queue holds at most 32 waiting requests. A busy response means
+the operation was never accepted.
+
+Queued actions check the same online session, permissions and active configuration
+before work starts. A successful reload invalidates queued requests for the old
+settings. The plugin checks again before displaying results. A disconnect can hide
+a reply to an already-started write. Inspect files, history and recovery before
+retrying. Shutdown drops queued work and gives an active operation a bounded
+window to finish.
+
 ## Console and Completion Notes
 
 - Export, stage, held-book diagnostics, and preview require a player because they
   read the main-hand item.
 - Console can use information, help, lists, review decisions, publication,
   history, read-only recovery inspection, status, reload, and non-book diagnostics.
+- Dynamic completions use an in-memory snapshot refreshed in the background. After an external edit, allow a few seconds and request completion again. Commands always resolve current files and checksums.
 - Staged-filename completion requires both the action permission and
   `bookexport.admin.list.staged`, preventing an action-only sender from enumerating
   private draft names.

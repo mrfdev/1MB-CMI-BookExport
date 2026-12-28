@@ -15,6 +15,7 @@ build/
 
 # Local test servers
 /servers/
+/.scratch/
 
 # Other
 out/

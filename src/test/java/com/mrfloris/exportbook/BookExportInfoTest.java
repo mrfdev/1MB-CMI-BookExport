@@ -5,6 +5,7 @@ import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,17 +18,27 @@ class BookExportInfoTest {
             "https://docs.1moreblock.com/custom-server-plugins/bookexport/";
     private static final String SOURCE_URL = "https://github.com/mrfdev/1MB-CMI-BookExport";
 
+    private static final BuildInfo BUILD = loadBuild();
+
+    private static BuildInfo loadBuild() {
+        try {
+            return BuildInfo.load();
+        } catch (IOException exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
     @Test
     void stagedListStaffReceivesCompleteInformationInStableOrder() {
         List<Component> messages = info().messages(true, true, true, true);
 
         assertEquals(List.of(
-                "BookExport 2.0.2 build 019",
+                "BookExport 2.0.3 build " + BUILD.buildNumber(),
                 "About: Turn a held written book or book and quill into a reviewable UTF-8 CMI CustomText draft",
-                "Compatibility: Paper 26.2 stable build 84, Java target 25",
-                "Compile API: 26.2.build.84-stable",
+                "Compatibility: Paper 26.4.1 beta build 91, Java target 25",
+                "Compile API: 26.4.1.build.91-beta",
                 "Workflow: staged",
-                "Server: Paper 26.2 build 84",
+                "Server: Paper 26.4.1 build 90",
                 "Quick start: Use the clickable commands below",
                 "/bookexport help - show the commands available to you",
                 "/bookexport stage [title] - hold a book, then create a draft for staff review",
@@ -49,12 +60,12 @@ class BookExportInfoTest {
         List<String> text = messages.stream().map(BookExportInfoTest::plainText).toList();
 
         assertEquals(List.of(
-                "BookExport 2.0.2 build 019",
+                "BookExport 2.0.3 build " + BUILD.buildNumber(),
                 "About: Turn a held written book or book and quill into a reviewable UTF-8 CMI CustomText draft",
-                "Compatibility: Paper 26.2 stable build 84, Java target 25",
-                "Compile API: 26.2.build.84-stable",
+                "Compatibility: Paper 26.4.1 beta build 91, Java target 25",
+                "Compile API: 26.4.1.build.91-beta",
                 "Workflow: staged",
-                "Server: Paper 26.2 build 84",
+                "Server: Paper 26.4.1 build 90",
                 "Documentation: " + DOCS_URL,
                 "Source: " + SOURCE_URL
         ), text);
@@ -83,17 +94,17 @@ class BookExportInfoTest {
 
     private static BookExportInfo info() {
         return new BookExportInfo(
-                "2.0.2",
-                "019",
-                "26.2",
-                "26.2.build.84-stable",
-                "84",
-                "STABLE",
-                "25",
+                BUILD.version(),
+                BUILD.buildNumber(),
+                BUILD.paperTarget(),
+                BUILD.paperApiVersion(),
+                BUILD.paperBuild(),
+                BUILD.paperChannel(),
+                BUILD.javaTarget(),
                 "staged",
-                "Paper 26.2 build 84",
-                DOCS_URL,
-                SOURCE_URL
+                "Paper 26.4.1 build 90",
+                BUILD.docsUrl(),
+                BUILD.sourceUrl()
         );
     }
 

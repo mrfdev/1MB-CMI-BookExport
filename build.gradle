@@ -4,25 +4,47 @@ plugins {
 
 def pluginName = 'BookExport'
 def artifactBaseName = '1MB-BookExport'
-def pluginVersion = '2.0.2'
-// Monotonic BookExport release build; it is intentionally independent of Git commit count.
-def buildNumber = '021'
+def pluginVersion = '2.0.3'
 def javaTarget = 25
-def paperTarget = '26.3'
-def paperApiVersion = '26.3.build.263-stable'
-def paperBuild = '263'
-def paperChannel = 'STABLE'
-def paperServerJarFileName = "paper-${paperTarget}-${paperBuild}.jar"
-def paperServerSha256 = '949a1b05063d5bfd9ca324509d1d4726f2051e5bc81bc5f6f5d96f56f3a6e392'
-def buildJdkVersion = '25.0.5.1'
-def compatibilityJdkVersion = '27.0.1.1'
-def releaseMainArtifactSha256 = 'a4c2b9300e865b3777030e8c1a8c4a16c5fc0fdada93b3b1dad6fb3c0dd4145e'
+def paperTarget = '26.4.1'
+def paperApiVersion = '26.4.1.build.91-beta'
+def paperBuild = '91'
+def paperChannel = 'BETA'
+def paperServerJarFileName = "paper-${paperTarget}-${paperBuild}.jar".toString()
+def paperServerSha256 = 'c96f71504de828fc0faa5999668722d7b9c895959880eb29661a35916200ca8f'
+def paperFixtures = [
+        '90': [server: '4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d',
+               api: '1f24b580f227d4d8fd4c5c80534b497ae8c3a45f2c750a110d0850a796f0b2b3'],
+        (paperBuild): [server: paperServerSha256,
+                       api: '76b12a8552568d74d4f65457feca6f8fa7ab4018b9109878701b7ff8d22d3817']
+]
 def adventureVersion = '5.2.0'
-def junitVersion = '6.1.0'
+def junitVersion = '6.1.3'
 def docsUrl = 'https://docs.1moreblock.com/custom-server-plugins/bookexport/'
 def sourceUrl = 'https://github.com/mrfdev/1MB-CMI-BookExport'
-def artifactVersion = "v${pluginVersion}-${buildNumber}-j${javaTarget}-${paperTarget}"
-def artifactFileName = "${artifactBaseName}-${artifactVersion}.jar"
+
+apply from: 'gradle/build-number.gradle'
+
+def artifactVersion = { number -> "v${pluginVersion}-${number}-j${javaTarget}-${paperTarget}".toString() }
+def artifactStem = { number -> "${artifactBaseName}-${artifactVersion(number)}".toString() }
+def metadata = { number ->
+    [
+        version: pluginVersion, buildNumber: number, artifactFileName: artifactStem(number) + '.jar',
+        javaTarget: javaTarget.toString(), paperTarget: paperTarget, paperApiVersion: paperApiVersion,
+        paperBuild: paperBuild, paperChannel: paperChannel, paperServerJarFileName: paperServerJarFileName,
+        paperServerSha256: paperServerSha256, docsUrl: docsUrl, sourceUrl: sourceUrl
+    ]
+}
+def manifestAttributes = { info ->
+    [
+        'Implementation-Title': pluginName, 'Implementation-Version': info.version,
+        'Build-Number': info.buildNumber, 'Build-Artifact': info.artifactFileName,
+        'Build-Java-Target': info.javaTarget, 'Build-Paper-Target': info.paperTarget,
+        'Build-Paper-API': info.paperApiVersion, 'Build-Paper-Server-Build': info.paperBuild,
+        'Build-Paper-Channel': info.paperChannel, 'Build-Paper-Server-Jar': info.paperServerJarFileName,
+        'Build-Paper-Server-SHA256': info.paperServerSha256, 'Documentation-URL': info.docsUrl
+    ]
+}
 
 group = 'com.mrfloris'
 version = pluginVersion
@@ -75,6 +97,46 @@ dependencies {
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junitVersion}"
 }
 
+tasks.register('resolveVerifiedDependencies') {
+    group = 'verification'
+    description = 'Resolve the compile and test dependencies without compiling any sources.'
+    doLast {
+        ['compileClasspath', 'runtimeClasspath', 'testCompileClasspath', 'testRuntimeClasspath'].each { name ->
+            def dependencies = configurations.getByName(name).resolve()
+            logger.lifecycle("${name} resolved ${dependencies.size()} files")
+        }
+    }
+}
+
+tasks.register('verifyPaperFixtures') {
+    group = 'verification'
+    description = 'Read-only SHA-256 verification of the two supplied Paperclip servers and their API pins.'
+    doLast {
+        paperFixtures.each { buildId, pins ->
+            String variable = "BOOKEXPORT_PAPER_${buildId}_JAR"
+            String path = providers.environmentVariable(variable).orNull
+            if (!path || !file(path).isFile()) {
+                throw new GradleException("Set ${variable} to the local Paper ${paperTarget} build ${buildId} JAR.")
+            }
+            File server = file(path)
+            String digest = java.security.MessageDigest.getInstance('SHA-256').digest(server.bytes).encodeHex().toString()
+            if (digest != pins.server) {
+                throw new GradleException("Unexpected ${variable} SHA-256: ${digest}")
+            }
+            String api = "io.papermc.paper:paper-api:${paperTarget}.build.${buildId}-${paperChannel.toLowerCase(Locale.ROOT)}"
+            new java.util.jar.JarFile(server).withCloseable { jar ->
+                def libraries = jar.getInputStream(jar.getJarEntry('META-INF/libraries.list')).withCloseable {
+                    it.getText('UTF-8').readLines()
+                }
+                if (libraries.count { it.startsWith("${pins.api}\t${api}\t") } != 1) {
+                    throw new GradleException("Unexpected Paper API for ${variable}.")
+                }
+            }
+            logger.lifecycle("Verified Paper ${paperTarget} build ${buildId}: ${digest}, API ${pins.api}")
+        }
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     javaCompiler.set(selectedCompiler)
     options.encoding = 'UTF-8'
@@ -83,42 +145,25 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.processResources {
+    dependsOn tasks.compileJava
     filteringCharset = 'UTF-8'
-    inputs.properties([
-            version        : pluginVersion,
-            buildNumber    : buildNumber,
-            javaTarget     : javaTarget,
-            paperTarget    : paperTarget,
-            paperApiVersion: paperApiVersion,
-            paperBuild     : paperBuild,
-            paperChannel   : paperChannel,
-            paperServerJarFileName: paperServerJarFileName,
-            paperServerSha256: paperServerSha256,
-            docsUrl        : docsUrl,
-            sourceUrl      : sourceUrl,
-            artifactFileName: artifactFileName
-    ])
+    inputs.property('buildNumber', compiledNumber)
     filesMatching(['plugin.yml', 'build-info.properties']) {
-        expand([
-                version        : pluginVersion,
-                buildNumber    : buildNumber,
-                javaTarget     : javaTarget,
-                paperTarget    : paperTarget,
-                paperApiVersion: paperApiVersion,
-                paperBuild     : paperBuild,
-                paperChannel   : paperChannel,
-                paperServerJarFileName: paperServerJarFileName,
-                paperServerSha256: paperServerSha256,
-                docsUrl        : docsUrl,
-                sourceUrl      : sourceUrl,
-                artifactFileName: artifactFileName
-        ])
+        expand(metadata(requireCompiledNumber()))
     }
 }
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
     javaLauncher.set(selectedTestLauncher)
+    def testTemp = providers.environmentVariable('BOOKEXPORT_TEST_TMPDIR').orNull
+    if (testTemp) {
+        def root = file(testTemp).canonicalFile
+        if (!root.isDirectory() || !root.canWrite()) {
+            throw new GradleException('BOOKEXPORT_TEST_TMPDIR must be a writable local test directory.')
+        }
+        systemProperty 'java.io.tmpdir', root.absolutePath
+    }
     doFirst {
         def runtime = javaLauncher.get().metadata
         logger.lifecycle("${name} JVM: ${runtime.javaRuntimeVersion} (${runtime.vendor}; ${runtime.installationPath})")
@@ -130,35 +175,29 @@ tasks.withType(Test).configureEach {
 }
 
 tasks.withType(Jar).configureEach {
+    dependsOn tasks.compileJava
     archiveBaseName.set(artifactBaseName)
-    archiveVersion.set(artifactVersion)
+    archiveVersion.set(compiledNumber.map(artifactVersion))
+    doFirst {
+        if (archiveVersion.get() != artifactVersion(requireCompiledNumber())) {
+            throw new GradleException('Archive name does not match the successful compile.')
+        }
+    }
 }
 
 tasks.jar {
-    manifest {
-        attributes(
-                'Implementation-Title': pluginName,
-                'Implementation-Version': pluginVersion,
-                'Build-Number': buildNumber,
-                'Build-Artifact': artifactFileName,
-                'Build-Java-Target': javaTarget,
-                'Build-Paper-Target': paperTarget,
-                'Build-Paper-API': paperApiVersion,
-                'Build-Paper-Server-Build': paperBuild,
-                'Build-Paper-Channel': paperChannel,
-                'Build-Paper-Server-Jar': paperServerJarFileName,
-                'Build-Paper-Server-SHA256': paperServerSha256,
-                'Documentation-URL': docsUrl
-        )
+    inputs.property('buildNumber', compiledNumber)
+    doFirst {
+        manifest.attributes(manifestAttributes(metadata(requireCompiledNumber())))
     }
 }
 
 tasks.register('printBuildConfig') {
-    dependsOn tasks.named('jar'), tasks.named('sourcesJar'), tasks.named('javadocJar')
+    mustRunAfter tasks.named('jar')
     doLast {
         println 'Build config:'
         println "  jar: ${tasks.named('jar', Jar).get().archiveFile.get().asFile}"
-        println "  version/build: ${pluginVersion} / ${buildNumber}"
+        println "  version/build: ${pluginVersion} / ${compiledNumber.get()}"
         println "  Java target: ${javaTarget}"
         println "  Paper target: ${paperTarget}"
         println "  Paper API: ${paperApiVersion}"
@@ -171,360 +210,110 @@ tasks.register('printBuildConfig') {
     }
 }
 
-def releaseDocumentationFiles = files(
-        'README.md',
-        'checklist-bookexport.md',
-        'feature-improvements-bookexport.md',
-        fileTree('docs') {
-            include '**/*.md'
-            include 'plugin-docs.yml'
-            exclude { details ->
-                !details.directory && details.path.startsWith('verification/') && details.name != "build-${buildNumber}.md"
+apply from: 'gradle/release-documentation.gradle'
+
+// Read the actual packaged resources, including every class header. Checking a
+// previously tested release never depends on assemble, compileJava or clean.
+def verifyClassVersion = { InputStream input, String path ->
+    DataInputStream data = new DataInputStream(input)
+    if (data.readInt() != (int) 0xcafebabe || data.readUnsignedShort() != 0 ||
+            data.readUnsignedShort() != javaTarget + 44) {
+        throw new GradleException("${path} is not non-preview Java ${javaTarget} bytecode.")
+    }
+}
+def verifyArtifacts = { String number, Properties release ->
+    def info = metadata(number)
+    File dir = layout.buildDirectory.dir('libs').get().asFile
+    def names = [main: info.artifactFileName, sources: artifactStem(number) + '-sources.jar',
+                 javadoc: artifactStem(number) + '-javadoc.jar']
+    def hashes = names.collect { kind, name ->
+        File archive = new File(dir, name)
+        String digest = java.security.MessageDigest.getInstance('SHA-256').digest(archive.bytes).encodeHex().toString()
+        if (release != null && digest != release.getProperty(kind + 'Sha256')) {
+            throw new GradleException("SHA-256 mismatch for ${name} (${digest}). Preserve and investigate the bytes.")
+        }
+        "${digest}  ${name}"
+    }
+    new java.util.jar.JarFile(new File(dir, info.artifactFileName)).withCloseable { jar ->
+        def attributes = jar.manifest.mainAttributes
+        manifestAttributes(info).each { key, expected ->
+            if (attributes.getValue(key) != expected) {
+                throw new GradleException("JAR manifest ${key} drifted.")
             }
         }
-)
+        Properties properties = new Properties()
+        jar.getInputStream(jar.getJarEntry('build-info.properties')).withCloseable { properties.load(it) }
+        if (properties != info) {
+            throw new GradleException('JAR build-info.properties does not match the compiled artifact.')
+        }
+        def descriptor = jar.getInputStream(jar.getJarEntry('plugin.yml')).withCloseable { it.getText('UTF-8').readLines() }
+        ["name: ${pluginName}", "version: '${pluginVersion}'", "api-version: '${paperTarget}'",
+         "website: '${sourceUrl}'", 'main: com.mrfloris.exportbook.ExportBookPlugin'].each { value ->
+            if (!descriptor.contains(value.toString())) {
+                throw new GradleException("JAR plugin.yml is missing ${value}.")
+            }
+        }
+        if (!jar.getJarEntry('com/mrfloris/exportbook/ExportBookPlugin.class') || !jar.getJarEntry('config.yml')) {
+            throw new GradleException('Missing plugin entry point or default configuration.')
+        }
+        def classes = jar.entries().findAll { it.name.endsWith('.class') }
+        classes.each { entry ->
+            jar.getInputStream(entry).withCloseable { verifyClassVersion(it, entry.name) }
+        }
+        logger.lifecycle("Verified ${classes.size()} Java ${javaTarget} classes and embedded metadata in ${info.artifactFileName}.")
+    }
+    hashes.join('\n') + '\n'
+}
+
+tasks.register('verifyCandidate') {
+    group = 'verification'
+    description = 'Verify newly compiled JARs, class versions and generated build metadata.'
+    dependsOn tasks.jar, tasks.sourcesJar, tasks.javadocJar, tasks.testClasses
+    doLast {
+        def testFiles = sourceSets.test.output.classesDirs.asFileTree.matching { include '**/*.class' }.files
+        if (!testFiles) {
+            throw new GradleException('Missing compiled tests.')
+        }
+        testFiles.each { f -> f.withInputStream { verifyClassVersion(it, f.name) } }
+        logger.lifecycle("Verified ${testFiles.size()} Java ${javaTarget} test classes.")
+        def number = requireCompiledNumber()
+        def release = new Properties()
+        file('gradle/release.properties').withInputStream { release.load(it) }
+        def hashes = verifyArtifacts(number, number == release.buildNumber ? release : null)
+        layout.buildDirectory.file('libs/SHA256SUMS').get().asFile.setText(hashes, 'UTF-8')
+        logger.lifecycle(hashes)
+    }
+}
 
 tasks.register('verifyReleaseMetadata') {
     group = 'verification'
-    description = 'Fails when generated metadata, artifacts, or current release documentation drift.'
-    dependsOn tasks.named('jar'), tasks.named('sourcesJar'), tasks.named('javadocJar')
-    inputs.files(releaseDocumentationFiles)
-    inputs.file('src/main/resources/plugin.yml')
-    inputs.file('src/main/resources/build-info.properties')
-    inputs.properties([
-            version: pluginVersion,
-            buildNumber: buildNumber,
-            artifactFileName: artifactFileName,
-            javaTarget: javaTarget,
-            paperTarget: paperTarget,
-            paperApiVersion: paperApiVersion,
-            paperBuild: paperBuild,
-            paperChannel: paperChannel,
-            paperServerJarFileName: paperServerJarFileName,
-            paperServerSha256: paperServerSha256,
-            buildJdkVersion: buildJdkVersion,
-            compatibilityJdkVersion: compatibilityJdkVersion,
-            releaseMainArtifactSha256: releaseMainArtifactSha256
-    ])
-
+    description = 'Check retained release bytes, SHA-256 pins, target and documentation without compiling.'
+    dependsOn 'verifyReleaseDocumentation'
     doLast {
-        List<String> failures = []
-        File generatedResources = layout.buildDirectory.dir('resources/main').get().asFile
-        File generatedBuildInfo = new File(generatedResources, 'build-info.properties')
-        File generatedPluginDescriptor = new File(generatedResources, 'plugin.yml')
-        File mainJar = tasks.named('jar', Jar).get().archiveFile.get().asFile
-        File sourcesJar = tasks.named('sourcesJar', Jar).get().archiveFile.get().asFile
-        File javadocJar = tasks.named('javadocJar', Jar).get().archiveFile.get().asFile
-
-        Properties buildProperties = new Properties()
-        generatedBuildInfo.withInputStream { buildProperties.load(it) }
-        Map<String, String> expectedProperties = [
-                version: pluginVersion,
-                buildNumber: buildNumber,
-                artifactFileName: artifactFileName,
-                javaTarget: javaTarget.toString(),
-                paperTarget: paperTarget,
-                paperApiVersion: paperApiVersion,
-                paperBuild: paperBuild,
-                paperChannel: paperChannel,
-                paperServerJarFileName: paperServerJarFileName,
-                paperServerSha256: paperServerSha256,
-                docsUrl: docsUrl,
-                sourceUrl: sourceUrl
-        ]
-        expectedProperties.each { key, expected ->
-            if (buildProperties.getProperty(key) != expected) {
-                failures.add("generated build-info.properties ${key} drifted")
+        def release = new Properties()
+        file('gradle/release.properties').withInputStream { release.load(it) }
+        def info = metadata(release.buildNumber)
+        ['version', 'javaTarget', 'paperTarget', 'paperApiVersion', 'paperBuild', 'paperChannel', 'paperServerSha256'].each { key ->
+            if (release[key] != info[key]) {
+                throw new GradleException("Release ${key} differs from the development target.")
             }
         }
-
-        String descriptor = generatedPluginDescriptor.getText('UTF-8')
-        [
-                "version: '${pluginVersion}'",
-                "api-version: '${paperTarget}'",
-                "website: '${sourceUrl}'"
-        ].each { expected ->
-            if (!descriptor.contains(expected)) {
-                failures.add("generated plugin.yml is missing ${expected}")
-            }
+        def hashes = verifyArtifacts(release.buildNumber, release)
+        if (layout.buildDirectory.file('libs/SHA256SUMS').get().asFile.getText('UTF-8') != hashes) {
+            throw new GradleException('SHA256SUMS differs from the approved release.')
         }
-
-        if (!mainJar.isFile()) {
-            failures.add("main artifact is missing at ${mainJar}")
-        }
-        if (mainJar.name != artifactFileName) {
-            failures.add("main artifact name is ${mainJar.name}, expected ${artifactFileName}")
-        }
-        String artifactStem = artifactFileName.substring(0, artifactFileName.length() - '.jar'.length())
-        if (!sourcesJar.isFile()) {
-            failures.add("sources artifact is missing at ${sourcesJar}")
-        }
-        if (sourcesJar.name != "${artifactStem}-sources.jar") {
-            failures.add("sources artifact name is ${sourcesJar.name}, expected ${artifactStem}-sources.jar")
-        }
-        if (!javadocJar.isFile()) {
-            failures.add("Javadoc artifact is missing at ${javadocJar}")
-        }
-        if (javadocJar.name != "${artifactStem}-javadoc.jar") {
-            failures.add("Javadoc artifact name is ${javadocJar.name}, expected ${artifactStem}-javadoc.jar")
-        }
-        String compilerPatch = selectedCompiler.get().metadata.javaRuntimeVersion.split('\\+')[0]
-        if (compilerPatch == buildJdkVersion) {
-            String actualSha256 = java.security.MessageDigest.getInstance('SHA-256')
-                    .digest(mainJar.bytes)
-                    .encodeHex()
-                    .toString()
-            if (actualSha256 != releaseMainArtifactSha256) {
-                failures.add("main artifact SHA-256 is ${actualSha256}, expected ${releaseMainArtifactSha256}")
-            }
-        } else {
-            logger.lifecycle("Release artifact checksum applies to Oracle JDK ${buildJdkVersion}. This build uses ${compilerPatch}.")
-        }
-        new java.util.jar.JarFile(mainJar).withCloseable { jar ->
-            def attributes = jar.manifest.mainAttributes
-            [
-                    'Implementation-Version': pluginVersion,
-                    'Build-Number': buildNumber,
-                    'Build-Artifact': artifactFileName,
-                    'Build-Java-Target': javaTarget.toString(),
-                    'Build-Paper-Target': paperTarget,
-                    'Build-Paper-API': paperApiVersion,
-                    'Build-Paper-Server-Build': paperBuild,
-                    'Build-Paper-Channel': paperChannel,
-                    'Build-Paper-Server-Jar': paperServerJarFileName,
-                    'Build-Paper-Server-SHA256': paperServerSha256
-            ].each { key, expected ->
-                if (attributes.getValue(key) != expected) {
-                    failures.add("JAR manifest ${key} drifted")
-                }
-            }
-
-            def classEntry = jar.getJarEntry('com/mrfloris/exportbook/ExportBookPlugin.class')
-            if (classEntry == null) {
-                failures.add('main plugin class is missing from the JAR')
-            } else {
-                jar.getInputStream(classEntry).withCloseable { stream ->
-                    byte[] header = stream.readNBytes(8)
-                    int major = header.length == 8
-                            ? ((header[6] & 0xff) << 8) | (header[7] & 0xff)
-                            : -1
-                    if (major != 69) {
-                        failures.add("main plugin class major version is ${major}, expected 69 (Java 25)")
-                    }
-                }
-            }
-        }
-
-        Set<String> expectedArtifactNames = [
-                artifactFileName.toString(),
-                "${artifactStem}-sources.jar".toString(),
-                "${artifactStem}-javadoc.jar".toString()
-        ] as Set
-        def artifactPattern =
-                ~/1MB-BookExport-v\d+\.\d+\.\d+-\d{3}-j\d+-[\d.]+(?:-(?:sources|javadoc))?\.jar/
-        def paperApiPattern = ~/(?i)\b\d+\.\d+\.build\.\d+-(?:alpha|beta|stable)\b/
-        def jdkPatchPattern = ~/(?<![\d.])(?:25|26|27)\.0\.\d+(?:\.\d+)?(?!\d|\.\d)/
-        def releaseBuildPattern = ~/(?i)\b(?:release\s+)?build(?:\s+|:\s*)[`"'#]?(\d{3})\b/
-        def paperTargetPattern = ~/(?i)\bPaper(?:\s+API)?\s+(\d+\.\d+(?:\.\d+)?)\b/
-        def structuredPaperTargetPattern = ~/(?i)^\s*paper_target:\s*["']?(\d+\.\d+(?:\.\d+)?)\b/
-        def paperReleaseBuildPattern =
-                ~/(?i)\bPaper\s+`?\d+(?:\.\d+){1,2}`?(?:\s+`?(?:stable|beta|alpha)`?)?\s+build\s+[`#]?(\d+)\b/
-        def paperApiBuildPattern = ~/(?i)\bPaper\s+API\s+build\s+[`#]?(\d+)\b/
-        def structuredPaperBuildPattern = ~/(?i)^\s*paper_build:\s*["']?(\d+)\b/
-        def paperJarPattern = ~/(?i)\bpaper-\d+(?:\.\d+){1,2}(?:-\d+)?\.jar\b/
-        def explicitJavaTargetPatterns = [
-                ~/(?i)(?:Java\s+(?:bytecode|target|toolchain)|--release|java_target:)\D{0,24}(\d{1,2})\b/,
-                ~/(?i)\bJava\s+(\d{1,2})\s+(?:bytecode|class(?:-file)?s?|toolchain)\b/,
-                ~/(?i)\b(?:targets?|compiled\s+for|requires?)\D{0,32}\bJava\s+(\d{1,2})(?![\d.])/,
-                ~/(?i)\bJava\s+(\d{1,2})\s+(?:or\s+newer|or\s+later)\b/
-        ]
-        def paperChannelPatterns = [
-                ~/(?i)\bPaper\s+\d+(?:\.\d+){1,2}\s+`?(stable|beta|alpha)`?\s+build\b/,
-                ~/(?i)\bPaper\s+\d+(?:\.\d+){1,2}.{0,40}?\b(stable|beta|alpha)\s+channel\b/,
-                ~/(?i)\b(stable|beta|alpha)\s+Paper\s+\d+(?:\.\d+){1,2}\b/,
-                ~/(?i)^\s*paper_channel:\s*["']?(stable|beta|alpha)\b/
-        ]
-        def bookExportVersionPatterns = [
-                ~/(?i)\bBookExport(?:\s+version)?\s*(?:\|\s*)?[`"']?(\d+\.\d+\.\d+)\b/,
-                ~/(?i)\/version\s+BookExport.{0,48}?(\d+\.\d+\.\d+)\b/,
-                ~/(?i)\bThe\s+(\d+\.\d+\.\d+)\s+release\b/,
-                ~/(?i)\bCompleted\s+for\s+the\s+(\d+\.\d+\.\d+)\s+compatibility\s+cycle\b/,
-                ~/^\s*version:\s*["']?(\d+\.\d+\.\d+)\b/
-        ]
-        def negativeCompatibilityPattern =
-                ~/(?i)\b(?:unsupported|not\s+supported|does\s+not\s+support)\b/
-        String historicalReleaseMarker = '<!-- release-metadata-history -->'
-        releaseDocumentationFiles.files.each { documentationFile ->
-            String content = documentationFile.getText('UTF-8')
-            content.eachLine { line ->
-                boolean historicalReleaseLine = line.contains(historicalReleaseMarker)
-                if (!historicalReleaseLine) {
-                    def artifactMatcher = artifactPattern.matcher(line)
-                    while (artifactMatcher.find()) {
-                        if (!expectedArtifactNames.contains(artifactMatcher.group())) {
-                            failures.add("${documentationFile} contains stale artifact ${artifactMatcher.group()}")
-                        }
-                    }
-
-                    def jdkPatchMatcher = jdkPatchPattern.matcher(line)
-                    while (jdkPatchMatcher.find()) {
-                        if (!(jdkPatchMatcher.group() in [buildJdkVersion, compatibilityJdkVersion])) {
-                            failures.add("${documentationFile} contains stale JDK patch ${jdkPatchMatcher.group()}")
-                        }
-                    }
-
-                    Set<Integer> paperBuildPositions = [] as Set
-                    [paperReleaseBuildPattern, paperApiBuildPattern].each { pattern ->
-                        def matcher = pattern.matcher(line)
-                        while (matcher.find()) {
-                            paperBuildPositions.add(matcher.start(1))
-                        }
-                    }
-                    def releaseBuildMatcher = releaseBuildPattern.matcher(line)
-                    while (releaseBuildMatcher.find()) {
-                        if (!paperBuildPositions.contains(releaseBuildMatcher.start(1)) && releaseBuildMatcher.group(1) != buildNumber) {
-                            failures.add("${documentationFile} contains stale BookExport build ${releaseBuildMatcher.group(1)}")
-                        }
-                    }
-
-                    def paperJarMatcher = paperJarPattern.matcher(line)
-                    while (paperJarMatcher.find()) {
-                        if (paperJarMatcher.group() != paperServerJarFileName) {
-                            failures.add("${documentationFile} contains stale Paper jar ${paperJarMatcher.group()}")
-                        }
-                    }
-
-                    bookExportVersionPatterns.each { pattern ->
-                        def versionMatcher = pattern.matcher(line)
-                        while (versionMatcher.find()) {
-                            if (versionMatcher.group(1) != pluginVersion) {
-                                failures.add("${documentationFile} contains stale BookExport version ${versionMatcher.group(1)}")
-                            }
-                        }
-                    }
-
-                    explicitJavaTargetPatterns.each { pattern ->
-                        def explicitJavaTargetMatcher = pattern.matcher(line)
-                        while (explicitJavaTargetMatcher.find()) {
-                            if (explicitJavaTargetMatcher.group(1).toInteger() != javaTarget) {
-                                failures.add("${documentationFile} contains stale Java target ${explicitJavaTargetMatcher.group(1)}")
-                            }
-                        }
-                    }
-
-                    line.split(/(?i)\s*(?:[.;]\s+|\b(?:while|but|whereas)\b)\s*/).each { clause ->
-                        boolean negativeCompatibilityClause =
-                                negativeCompatibilityPattern.matcher(clause).find()
-                        if (!negativeCompatibilityClause) {
-                            def paperApiMatcher = paperApiPattern.matcher(clause)
-                            while (paperApiMatcher.find()) {
-                                if (!paperApiMatcher.group().equalsIgnoreCase(paperApiVersion)) {
-                                    failures.add("${documentationFile} contains stale Paper API ${paperApiMatcher.group()}")
-                                }
-                            }
-
-                            [paperTargetPattern, structuredPaperTargetPattern].each { pattern ->
-                                def paperTargetMatcher = pattern.matcher(clause)
-                                while (paperTargetMatcher.find()) {
-                                    if (paperTargetMatcher.group(1) != paperTarget) {
-                                        failures.add("${documentationFile} contains stale Paper target ${paperTargetMatcher.group(1)}")
-                                    }
-                                }
-                            }
-
-                            [paperReleaseBuildPattern, paperApiBuildPattern, structuredPaperBuildPattern].each { pattern ->
-                                def paperBuildMatcher = pattern.matcher(clause)
-                                while (paperBuildMatcher.find()) {
-                                    if (paperBuildMatcher.group(1) != paperBuild) {
-                                        failures.add("${documentationFile} contains stale Paper build ${paperBuildMatcher.group(1)}")
-                                    }
-                                }
-                            }
-
-                            paperChannelPatterns.each { pattern ->
-                                def paperChannelMatcher = pattern.matcher(clause)
-                                while (paperChannelMatcher.find()) {
-                                    if (!paperChannelMatcher.group(1).equalsIgnoreCase(paperChannel)) {
-                                        failures.add("${documentationFile} contains stale Paper channel ${paperChannelMatcher.group(1)}")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Map<File, List<String>> requiredDocumentationTokens = new LinkedHashMap<>()
-        requiredDocumentationTokens.put(file('README.md'), [
-                        pluginVersion,
-                        "build `${buildNumber}`",
-                        paperApiVersion,
-                        "${paperChannel} build ${paperBuild}",
-                        paperServerJarFileName,
-                        paperServerSha256,
-                        artifactFileName,
-                        releaseMainArtifactSha256,
-                        buildJdkVersion,
-                        compatibilityJdkVersion
-                ])
-        requiredDocumentationTokens.put(file('docs/installation.md'), [
-                        "${pluginVersion} build ${buildNumber}",
-                        paperApiVersion,
-                        artifactFileName,
-                        buildJdkVersion,
-                        compatibilityJdkVersion
-                ])
-        requiredDocumentationTokens.put(file('checklist-bookexport.md'), [
-                        "Build ${buildNumber}",
-                        artifactFileName,
-                        "build ${paperBuild}",
-                        releaseMainArtifactSha256,
-                        buildJdkVersion,
-                        compatibilityJdkVersion
-                ])
-        requiredDocumentationTokens.put(file('docs/plugin-docs.yml'), [
-                        "version: \"${pluginVersion}\"",
-                        "build: \"${buildNumber}\"",
-                        "artifact: \"${artifactFileName}\"",
-                        "java_target: \"${javaTarget}\"",
-                        "paper_target: \"${paperTarget}\"",
-                        "paper_api: \"${paperApiVersion}\"",
-                        "paper_build: \"${paperBuild}\"",
-                        "paper_channel: \"${paperChannel}\""
-                ])
-        requiredDocumentationTokens.put(file('feature-improvements-bookexport.md'), [
-                        pluginVersion,
-                        "build ${buildNumber}",
-                        paperApiVersion,
-                        releaseMainArtifactSha256,
-                        buildJdkVersion,
-                        compatibilityJdkVersion
-                ])
-        requiredDocumentationTokens.each { documentationFile, tokens ->
-            String content = documentationFile.getText('UTF-8')
-            tokens.each { token ->
-                if (!content.contains(token)) {
-                    failures.add("${documentationFile} is missing release token ${token}")
-                }
-            }
-        }
-
-        if (!failures.isEmpty()) {
-            throw new GradleException("Release metadata drift detected:\n - " + failures.join('\n - '))
-        }
-        println "Release metadata verified: ${pluginVersion} build ${buildNumber}, Java ${javaTarget}, Paper ${paperTarget} build ${paperBuild} ${paperChannel}."
+        logger.lifecycle(hashes)
     }
 }
 
 tasks.named('check') {
-    dependsOn tasks.named('verifyReleaseMetadata')
+    dependsOn 'verifyCandidate', 'verifyReleaseDocumentation'
 }
 
 tasks.build.finalizedBy(tasks.named('printBuildConfig'))
 
 tasks.wrapper {
-    gradleVersion = '9.8.2'
+    gradleVersion = '9.9.4'
     distributionType = Wrapper.DistributionType.BIN
-    distributionSha256Sum = '21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607'
+    distributionSha256Sum = 'b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b'
 }

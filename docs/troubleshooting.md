@@ -12,19 +12,28 @@ metadata and counts, not page content.
 
 BookExport is compiled for Java 25. Check `java -version` for the exact process or
 service that launches Paper, not only the shell used to administer the server. Run
-Paper 26.3 with Java 25 or newer.
+Paper 26.4.1 with Java 25 or newer.
 
 ### BookExport does not load on an older server
 
-The descriptor declares `api-version: 26.3`, and the code compiles against
-`io.papermc.paper:paper-api:26.3.build.263-stable`. Older Paper, Minecraft, Spigot,
-and Java releases are unsupported. Use the verified Paper 26.3 STABLE build 263
-or a later stable build after reviewing it.
+The descriptor declares `api-version: 26.4.1`, and the code compiles against
+`io.papermc.paper:paper-api:26.4.1.build.91-beta`. Older Paper, Minecraft, Spigot,
+and Java releases are unsupported. Use the verified Paper 26.4.1 BETA build 91
+or the tested compatibility build 90. Review and test newer builds before adoption.
+
+### Commands say BookExport is starting, busy or reconfigured
+
+Paper readiness can precede BookExport's enabled message. Wait for the plugin to
+finish validating its directories. A busy response rejects the request before
+execution. A configuration-change response means a queued request was discarded.
+When a reply is missing after disconnect or shutdown, inspect the draft, publication
+history and recovery records first. Repeating an already completed action can
+create a second file. Tab suggestions can briefly lag external file edits.
 
 ### Paper discovers BookExport twice
 
 Stop Paper and leave exactly one BookExport main JAR in `plugins/`. Do not install
-the source or Javadoc JAR, and do not keep build 021 beside an older plugin JAR.
+the source or Javadoc JAR, and do not keep build 025 beside an older plugin JAR.
 Restart cleanly; do not use `/reload` or a hot-reload plugin.
 
 ### BookExport disables itself because configuration is invalid
@@ -348,7 +357,7 @@ expansion can leave a token visible.
 
 ## Safety limitations
 
-- BookExport supports Paper 26.3 with Java 25 or newer; its class files target Java 25.
+- BookExport supports Paper 26.4.1 with Java 25 or newer; its class files target Java 25.
 - Staging and checksum approval do not sanitize CMI actions, directives, or
   placeholder tokens. Restrict author and publisher permissions.
 - Direct workflow mode bypasses staged review for normal exports.

@@ -56,11 +56,18 @@ final class FilenameSanitizer {
         return result;
     }
 
-    static String appendCollisionSuffix(String baseName, String suffix, int maximumLength) {
+    static String appendCollisionSuffix(String baseName, String suffix, int maximumLength, String... companions) {
+        // Each sidecar is a separate component sharing the complete .txt name.
+        int reserved = 0;
+        for (String companion : companions) {
+            if (companion != null) {
+                reserved = Math.max(reserved, companion.getBytes(StandardCharsets.UTF_8).length);
+            }
+        }
         int suffixCodePoints = suffix.codePointCount(0, suffix.length());
         int suffixBytes = suffix.getBytes(StandardCharsets.UTF_8).length;
         int availableCodePoints = maximumLength - suffixCodePoints;
-        int availableBytes = MAXIMUM_BASE_UTF8_BYTES - suffixBytes;
+        int availableBytes = MAXIMUM_BASE_UTF8_BYTES - suffixBytes - reserved;
         if (availableCodePoints < 1 || availableBytes < 1) {
             throw new IllegalArgumentException("Filename limit is too small for collision suffix: " + suffix);
         }

@@ -1,5 +1,21 @@
 rootProject.name = 'BookExport'
 
+def invocation = gradle.startParameter
+if (invocation.projectProperties.containsKey('org.gradle.java.home')) {
+    throw new GradleException('Use only BOOKEXPORT_BUILD_JAVA_HOME and BOOKEXPORT_TEST_JAVA_HOME to select JDKs.')
+}
+if (invocation.dependencyVerificationMode.name() != 'STRICT') {
+    throw new GradleException('BookExport requires strict dependency verification.')
+}
+if (invocation.writeDependencyVerifications) {
+    if (invocation.taskNames != ['resolveVerifiedDependencies'] ||
+            invocation.writeDependencyVerifications != ['sha256']) {
+        throw new GradleException('Only resolveVerifiedDependencies may update SHA-256 metadata, separately from any build.')
+    }
+} else if (!file('gradle/verification-metadata.xml').isFile()) {
+    throw new GradleException('Missing BookExport dependency verification metadata.')
+}
+
 def buildHome = providers.environmentVariable('BOOKEXPORT_BUILD_JAVA_HOME').orNull
 def testHome = providers.environmentVariable('BOOKEXPORT_TEST_JAVA_HOME').orNull
 if (!buildHome || !testHome) {
@@ -17,8 +33,8 @@ if (System.getProperty('java.specification.version') != '25'
         'org.gradle.java.installations.auto-detect': 'false',
         'org.gradle.java.installations.auto-download': 'false'
 ].each { key, value ->
-    def property = providers.systemProperty(key).orElse(providers.gradleProperty(key))
-    if (property.orNull != value) {
+    def selected = providers.systemProperty(key).orElse(providers.gradleProperty(key))
+    if (selected.orNull != value || providers.gradleProperty(key).getOrElse(value) != value) {
         throw new GradleException("${key} is managed by BookExport. Use BOOKEXPORT_BUILD_JAVA_HOME and BOOKEXPORT_TEST_JAVA_HOME.")
     }
 }

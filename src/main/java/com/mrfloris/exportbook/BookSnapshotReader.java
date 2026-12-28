@@ -26,6 +26,17 @@ final class BookSnapshotReader {
         return item.getType() == Material.WRITTEN_BOOK || item.getType() == Material.WRITABLE_BOOK;
     }
 
+    static BookSnapshot capture(ItemStack item) throws BookExportException {
+        if (!isSupportedBook(item)) {
+            throw new BookExportException("Hold a written book or book and quill in your main hand.");
+        }
+        try {
+            return read(item);
+        } catch (IllegalArgumentException exception) {
+            throw new BookExportException("The held item does not contain valid book data.", exception);
+        }
+    }
+
     static BookSnapshot read(ItemStack item) {
         if (item.getType() == Material.WRITTEN_BOOK && item.getItemMeta() instanceof BookMeta meta) {
             Component title = meta.title();

@@ -1,20 +1,27 @@
-# BookExport 26.3 Beta Test Checklist
+# BookExport beta checklist for Paper 26.4.1
 
-Use this checklist for an in-game review on the dedicated Paper 26.3 BookExport test server. Use disposable fixture books and filenames for collision/replacement tests. Do not include server addresses, passwords, security keys, player IPs, page contents, or full configuration files in a public bug report.
+Use this checklist for an in-game review on the dedicated Paper 26.4.1 BookExport test server. Use disposable fixture books and filenames for collision/replacement tests. Do not include server addresses, passwords, security keys, player IPs, page contents, or full configuration files in a public bug report.
 
 ## Automated baseline
 
-- Build 021 uses Oracle JDK 25.0.5.1 for compilation, Java 25 class files, and Paper API `26.3.build.263-stable`.
-- The Gradle test worker and the isolated Paper 26.3 STABLE build 263 servers use Oracle JDK 27.0.1.1.
-- Main JAR SHA-256: `a4c2b9300e865b3777030e8c1a8c4a16c5fc0fdada93b3b1dad6fb3c0dd4145e`.
+- Build 025 uses Oracle JDK 25.0.5.1 for compilation, Java 25 class files, and Paper API `26.4.1.build.91-beta`.
+- The Gradle test worker, isolated Paper 26.4.1 BETA build 91 and compatibility build 90 use Oracle JDK 27.0.1.1.
+- Main JAR SHA-256: `b3c8e94a3353ad032a85ed2d6ffc2c53df2caa34c461b6b5526e213a8784090e`.
 
-See the [current verification record](docs/verification/build-021.md) for executed checks and results.
+- [x] Verify first-space completions on both command names with restricted and privileged senders. Confirm they never expose unauthorized filenames or replacement options.
+- [x] Check that an edited draft and a changes-requested draft stay blocked, with no CMI reload advice.
+- [x] Check that maximum-length multilingual filenames, companions, collision counters and archive UUIDs fit.
+- [x] Confirm a successful settings change prevents a waiting request from using stale settings.
+- [x] Confirm a queued export is discarded on disconnect and distinguish it from a write that started before the player left.
+- [x] Verify 100 writable pages with blank pages and a 1,024-unit page produce exactly 99 boundaries without changing held metadata.
+
+See the [current verification record](docs/verification/build-025.md) for executed checks and results.
 Earlier results are retained under [release verification](docs/verification/).
 
-The remaining unchecked items require an actual player/client, permission-group
-testing or deliberate operator verification. The
-publication-boundary fault matrix itself is automated and does not require a tester
-to force-kill the server.
+The sections below are a fresh manual test record. Record observations for the
+specific client and permission group under review. The automated publication
+tests cover interruption at each durable boundary. Testers do not need to
+force-kill a server.
 
 ## Test record
 
@@ -35,9 +42,9 @@ to force-kill the server.
 ## Before connecting
 
 - [ ] An administrator confirms the newest BookExport JAR is installed and older copies are removed.
-- [ ] The installed artifact is `1MB-BookExport-v2.0.2-021-j25-26.3.jar`.
-- [ ] `/version BookExport` reports `2.0.2`; `/bookexport info` and `/bookexport version` report build `021`, exact API `26.3.build.263-stable`, and a clickable canonical docs link.
-- [ ] `/version` reports Paper 26.3 stable build 263.
+- [ ] The installed artifact is `1MB-BookExport-v2.0.3-025-j25-26.4.1.jar`.
+- [ ] `/version BookExport` reports `2.0.3`; `/bookexport info` and `/bookexport version` report build `025`, exact API `26.4.1.build.91-beta`, and a clickable canonical docs link.
+- [ ] `/version` reports the selected server. Check the actual server separately from the compile target in `/bookexport info`.
 - [ ] The server runtime reports Java 25 or newer (record the exact version above) and the plugin reports Java target 25; automated startup coverage used Oracle JDK 27.0.1.1.
 - [ ] A fresh `config.yml` reports config version 3 and workflow `staged`.
 - [ ] The staging, published, archive, backup, and fixed internal transaction directories exist, are writable, are distinct, and do not contain one another.
@@ -47,7 +54,7 @@ to force-kill the server.
 
 ## Information, help, and completion
 
-- [ ] `/bookexport info` and `/bookexport version` show the correct version, build, Paper stable build/channel, exact compile API, Java target, server version, and repository.
+- [ ] `/bookexport info` and `/bookexport version` show the correct version, build, Paper beta build/channel, exact compile API, Java target, server version, and repository.
 - [ ] `/bookexport status` and `/bookexport admin status` show identical generated release metadata and workflow health.
 - [ ] The repository link is clickable.
 - [ ] `/bookexport help` is readable and shows only commands available to the tester.

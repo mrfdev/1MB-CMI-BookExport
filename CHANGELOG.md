@@ -1,0 +1,18 @@
+# BookExport changelog
+
+## BookExport 2.0.3 build 025 · 2026-12-27
+
+- Target Paper 26.4.1 BETA build 91 with `26.4.1.build.91-beta`. Use the same artifact on compatibility build 90.
+- Register `/bookexport` and `/bexport` through Paper BasicCommand. Preserve permission defaults, legacy aliases, scoped completion, custom titles and the independent replacement grant.
+- Capture the held book and actor on the server thread. Run configuration reads, rendering, storage, hashing, history and recovery on one bounded worker. Recheck session, configuration and permissions before queued work and replies.
+- Reserve space for UTF-8 companion names, collision counters and the archive transaction UUID. Keep existing text, manifests, journal schemas and configuration versions intact.
+- Distinguish review refusals from storage errors. Offer CMI reload advice only after a completed publication with CMI enabled.
+- Pin Gradle 9.9.4 and JUnit 6.1.3 and verify dependency checksums strictly. Compile with installed Oracle JDK 25 for Java 25 bytecode. Run tests and Paper with Oracle JDK 27.
+- Advance the build number before each plugin compile, including failed attempts. Verify retained release JARs without recompiling.
+
+The [verification record](docs/verification/build-025.md) includes the artifact hashes, attempt history and local test results. See [installation and rollback](docs/installation.md#rollback) before any authorized server work.
+
+## Previous releases
+
+- [Build 021](docs/verification/build-021.md) covered the previous Paper target. <!-- release-metadata-history -->
+- [Build 020](docs/verification/build-020.md) and [build 019](docs/verification/build-019.md) retain earlier evidence. <!-- release-metadata-history -->

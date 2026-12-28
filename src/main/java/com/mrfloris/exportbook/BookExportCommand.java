@@ -1,22 +1,18 @@
 package com.mrfloris.exportbook;
 
-import org.bukkit.command.Command;
+import io.papermc.paper.command.brigadier.BasicCommand;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
 /** Permission-aware command router for player, console, admin, and debug operations. */
-final class BookExportCommand implements TabExecutor {
+final class BookExportCommand implements BasicCommand {
     enum RootRoute {
         EXPORT,
         STAGE,
@@ -49,15 +45,22 @@ final class BookExportCommand implements TabExecutor {
     private static final String DEBUG = "bookexport.admin.debug";
 
     private final ExportBookPlugin plugin;
-    private final BookExporter exporter;
 
-    BookExportCommand(ExportBookPlugin plugin, BookExporter exporter) {
+    BookExportCommand(ExportBookPlugin plugin) {
         this.plugin = plugin;
-        this.exporter = exporter;
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    public void execute(CommandSourceStack source, String[] args) {
+        CommandSender sender = source.getSender();
+        if (!plugin.ready()) {
+            sender.sendMessage(Messages.error("BookExport is still starting. Please try again shortly."));
+            return;
+        }
+        route(sender, args);
+    }
+
+    private boolean route(CommandSender sender, String[] args) {
         if (args.length == 0) {
             return export(sender, null, false);
         }
@@ -114,11 +117,16 @@ final class BookExportCommand implements TabExecutor {
         }
 
         try {
-            ExportResult result = forceStage
-                    ? exporter.stage(player, requestedTitle)
-                    : exporter.export(player, requestedTitle);
-            plugin.clearLastFailure();
-            sendExportResult(player, result);
+            BookSnapshot book = BookSnapshotReader.capture(player.getInventory().getItemInMainHand());
+            DraftManifest.Actor author = actor(player);
+            String extra = requestedTitle == null || requestedTitle.isBlank() ? null : CUSTOM_TITLE;
+            plugin.change(sender, EXPORT, extra, exporter -> {
+                ExportPreview preview = exporter.preview(book, author, requestedTitle, forceStage);
+                return exporter.write(preview, author, forceStage);
+            }, result -> {
+                plugin.clearLastFailure();
+                sendExportResult(player, result);
+            });
         } catch (BookExportException exception) {
             plugin.recordFailure(exception.getMessage());
             player.sendMessage(Messages.error(exception.getMessage()));
@@ -318,6 +326,11 @@ final class BookExportCommand implements TabExecutor {
         if (!require(sender, STATUS, "view admin status")) {
             return true;
         }
+        plugin.query(sender, STATUS, WorkflowStatus::inspect, status -> sendAdminStatus(sender, status));
+        return true;
+    }
+
+    private void sendAdminStatus(CommandSender sender, WorkflowStatus status) {
         ExportSettings settings = plugin.settings();
         sender.sendMessage(Messages.header("BookExport admin status"));
         sender.sendMessage(Messages.info("Version", plugin.buildInfo().version()));
@@ -334,13 +347,7 @@ final class BookExportCommand implements TabExecutor {
                 + (settings.directCompatibilityMode() ? " (direct compatibility mode)" : " (current)")));
         sender.sendMessage(Messages.info("Workflow mode", settings.workflowMode().key()));
         sender.sendMessage(Messages.info("Publish collision default", settings.publishCollisionMode().key()));
-        showScopeStatus(sender, FileScope.STAGED);
-        showScopeStatus(sender, FileScope.PUBLISHED);
-        showScopeStatus(sender, FileScope.ARCHIVE);
-        showScopeStatus(sender, FileScope.BACKUPS);
-        showTransactionDirectoryStatus(sender);
-        showManifestHealth(sender);
-        showRecoveryHealth(sender);
+        showWorkflowHealth(sender, status);
         sender.sendMessage(Messages.info("Output profile", settings.colorMode().name().toLowerCase(Locale.ROOT)));
         sender.sendMessage(Messages.info("Pagination", settings.pagination()
                 ? settings.paginationMarkup() + " (first-page=" + settings.paginationOnFirstPage() + ')'
@@ -349,37 +356,15 @@ final class BookExportCommand implements TabExecutor {
         sender.sendMessage(Messages.info("Debug logging", Boolean.toString(settings.debugLogging())));
         sender.sendMessage(Messages.info("Last failure", plugin.lastFailure()));
         showAdminShortcuts(sender);
-        return true;
     }
 
-    private void showScopeStatus(CommandSender sender, FileScope scope) {
-        Path directory = scope.directory(plugin.settings());
-        String health = Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) && Files.isWritable(directory)
-                ? "writable" : "not writable";
-        String count;
-        try {
-            count = Integer.toString(exporter.listFiles(scope).size());
-        } catch (BookExportException exception) {
-            count = "unavailable";
+    private void showWorkflowHealth(CommandSender sender, WorkflowStatus status) {
+        for (FileScope scope : FileScope.values()) {
+            sender.sendMessage(Messages.info(capitalize(scope.key()), status.directories().get(scope)));
         }
-        sender.sendMessage(Messages.info(capitalize(scope.key()), directory + " (" + health + ", " + count
-                + " .txt file(s))"));
-    }
-
-    private void showTransactionDirectoryStatus(CommandSender sender) {
-        Path directory = plugin.settings().transactionDirectory();
-        String health = Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) && Files.isWritable(directory)
-                ? "writable" : "not writable";
-        int records = exporter.recoveryReport().entries().size();
-        sender.sendMessage(Messages.info(
-                "Transactions",
-                directory + " (" + health + ", " + records + " journal record(s))"
-        ));
-    }
-
-    private void showManifestHealth(CommandSender sender) {
-        try {
-            ManifestHealth health = exporter.manifestHealth();
+        sender.sendMessage(Messages.info("Transactions", status.transactions()));
+        ManifestHealth health = status.manifests();
+        if (health != null) {
             sender.sendMessage(Messages.info(
                     "Draft manifests",
                     health.managed() + " managed (" + health.unreviewed() + " unreviewed, "
@@ -399,13 +384,10 @@ final class BookExportCommand implements TabExecutor {
                             ? health.publishedHistory() + " finalized"
                             : "history unavailable")
             ));
-        } catch (BookExportException exception) {
-            sender.sendMessage(Messages.warning("Manifest health is unavailable: " + exception.getMessage()));
+        } else {
+            sender.sendMessage(Messages.warning("Manifest health is unavailable: " + status.manifestError()));
         }
-    }
-
-    private void showRecoveryHealth(CommandSender sender) {
-        PublicationRecoveryReport report = exporter.recoveryReport();
+        PublicationRecoveryReport report = status.recovery();
         if (report.entries().isEmpty()) {
             sender.sendMessage(Messages.info("Recovery journal", "clear"));
             return;
@@ -479,27 +461,22 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
 
-        try {
-            List<String> files = exporter.listFiles(request.scope());
-            if (files.isEmpty()) {
+        plugin.query(sender, permission, exporter -> exporter.listing(request), listing -> {
+            if (listing.files().isEmpty()) {
                 sender.sendMessage(Messages.info(capitalize(request.scope().key()), "No .txt files found"));
-                return true;
+                return;
             }
 
-            ListPage listPage = ListPage.calculate(
-                    files.size(),
-                    request.page(),
-                    plugin.settings().listPageSize()
-            );
+            ListPage listPage = listing.page();
             sender.sendMessage(Messages.header(
                     "BookExport " + request.scope().displayName()
                             + " (page " + listPage.page() + '/' + listPage.pageCount() + ')'
             ));
-            for (String file : files.subList(listPage.fromIndex(), listPage.toIndex())) {
+            for (String file : listing.files()) {
                 if (request.scope() == FileScope.STAGED) {
                     sender.sendMessage(Messages.stagedFileEntry(
                             file,
-                            draftListStatus(file),
+                            listing.statuses().get(file),
                             sender.hasPermission(REVIEW),
                             sender.hasPermission(APPROVE),
                             sender.hasPermission(PUBLISH)
@@ -511,19 +488,8 @@ final class BookExportCommand implements TabExecutor {
             if (listPage.pageCount() > 1) {
                 sender.sendMessage(Messages.listNavigation(listPage, request.scope()));
             }
-        } catch (BookExportException exception) {
-            plugin.recordFailure(exception.getMessage());
-            sender.sendMessage(Messages.error(exception.getMessage()));
-        }
+        });
         return true;
-    }
-
-    private DraftListStatus draftListStatus(String filename) {
-        try {
-            return DraftListStatus.from(exporter.reviewDraft(filename));
-        } catch (BookExportException exception) {
-            return DraftListStatus.CORRUPT;
-        }
     }
 
     private boolean review(CommandSender sender, String[] args) {
@@ -535,13 +501,7 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
 
-        try {
-            DraftReview review = exporter.reviewDraft(filename);
-            showDraftReview(sender, review);
-        } catch (BookExportException exception) {
-            plugin.recordFailure(exception.getMessage());
-            sender.sendMessage(Messages.error(exception.getMessage()));
-        }
+        plugin.query(sender, REVIEW, exporter -> exporter.reviewDraft(filename), review -> showDraftReview(sender, review));
         return true;
     }
 
@@ -554,8 +514,8 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
 
-        try {
-            DraftReview review = exporter.approveDraft(filename, actor(sender));
+        DraftManifest.Actor reviewer = actor(sender);
+        plugin.change(sender, APPROVE, null, exporter -> exporter.approveDraft(filename, reviewer), review -> {
             plugin.clearLastFailure();
             ContentFingerprint fingerprint = review.manifest().reviewDecision().fingerprint();
             sender.sendMessage(Messages.success("Approved " + review.draftPath().getFileName()
@@ -567,10 +527,7 @@ final class BookExportCommand implements TabExecutor {
                         "show the recorded approval and full checksum"
                 ));
             }
-        } catch (BookExportException exception) {
-            plugin.recordFailure(exception.getMessage());
-            sender.sendMessage(Messages.error(exception.getMessage()));
-        }
+        });
         return true;
     }
 
@@ -583,8 +540,8 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
 
-        try {
-            DraftReview review = exporter.requestChanges(filename, actor(sender));
+        DraftManifest.Actor reviewer = actor(sender);
+        plugin.change(sender, APPROVE, null, exporter -> exporter.requestChanges(filename, reviewer), review -> {
             plugin.clearLastFailure();
             sender.sendMessage(Messages.success("Marked " + review.draftPath().getFileName()
                     + " as changes requested. Publication is blocked until its current bytes are approved."));
@@ -594,10 +551,7 @@ final class BookExportCommand implements TabExecutor {
                         "show the content-free review decision"
                 ));
             }
-        } catch (BookExportException exception) {
-            plugin.recordFailure(exception.getMessage());
-            sender.sendMessage(Messages.error(exception.getMessage()));
-        }
+        });
         return true;
     }
 
@@ -613,17 +567,16 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
 
-        try {
-            if (request.isShow()) {
-                DraftManifest manifest = exporter.manifestHistory(request.manifestId());
-                showManifest(sender, manifest, null, null, "BookExport manifest history");
-                return true;
-            }
+        if (request.isShow()) {
+            plugin.query(sender, HISTORY, exporter -> exporter.manifestHistory(request.manifestId()),
+                    manifest -> showManifest(sender, manifest, null, null, "BookExport manifest history"));
+            return true;
+        }
 
-            List<DraftManifest> manifests = exporter.manifestHistory();
+        plugin.query(sender, HISTORY, BookExporter::manifestHistory, manifests -> {
             if (manifests.isEmpty()) {
                 sender.sendMessage(Messages.info("History", "No manifest records found"));
-                return true;
+                return;
             }
 
             ListPage page = ListPage.calculate(
@@ -640,10 +593,7 @@ final class BookExportCommand implements TabExecutor {
             if (page.pageCount() > 1) {
                 sender.sendMessage(Messages.historyNavigation(page));
             }
-        } catch (BookExportException exception) {
-            plugin.recordFailure(exception.getMessage());
-            sender.sendMessage(Messages.error(exception.getMessage()));
-        }
+        });
         return true;
     }
 
@@ -659,22 +609,26 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
 
-        PublicationRecoveryReport report = exporter.recoveryReport();
+        plugin.query(sender, RECOVERY, BookExporter::recoveryReport, report -> sendRecovery(sender, request, report));
+        return true;
+    }
+
+    private void sendRecovery(CommandSender sender, RecoveryCommandRequest request, PublicationRecoveryReport report) {
         if (request.isShow()) {
             PublicationRecoveryEntry entry = report.find(request.transactionId()).orElse(null);
             if (entry == null) {
                 sender.sendMessage(Messages.error(
                         "No unique recovery journal uses transaction ID " + request.transactionId() + '.'
                 ));
-                return true;
+                return;
             }
             showRecoveryEntry(sender, entry);
-            return true;
+            return;
         }
 
         if (report.entries().isEmpty()) {
             sender.sendMessage(Messages.info("Recovery journal", "clear; no transaction records found"));
-            return true;
+            return;
         }
         ListPage page = ListPage.calculate(
                 report.entries().size(),
@@ -693,7 +647,6 @@ final class BookExportCommand implements TabExecutor {
         sender.sendMessage(Messages.warning(
                 "Read-only report: no recovery, retry, rollback, deletion, publication, or CMI reload was attempted."
         ));
-        return true;
     }
 
     private void showRecoveryEntry(CommandSender sender, PublicationRecoveryEntry entry) {
@@ -934,8 +887,10 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
 
-        try {
-            PublishResult result = exporter.publish(request.stagedFilename(), collisionMode, actor(sender));
+        DraftManifest.Actor publisher = actor(sender);
+        String extra = collisionMode == PublishCollisionMode.REPLACE_WITH_BACKUP ? REPLACE : null;
+        plugin.change(sender, PUBLISH, extra,
+                exporter -> exporter.publish(request.stagedFilename(), collisionMode, publisher), result -> {
             if (result.hasManifestWarning()) {
                 plugin.recordFailure(result.manifestWarning());
             } else if (result.hasArchiveWarning()) {
@@ -944,17 +899,20 @@ final class BookExportCommand implements TabExecutor {
                 plugin.clearLastFailure();
             }
             sendPublishResult(sender, result);
-        } catch (BookExportException exception) {
-            plugin.recordFailure(exception.getMessage());
-            sender.sendMessage(Messages.error(exception.getMessage()));
-        }
+        });
         return true;
     }
 
     private void sendPublishResult(CommandSender sender, PublishResult result) {
         String stagedName = result.stagedPath().getFileName().toString();
         String publishedName = result.publishedPath().getFileName().toString();
-        if (result.replaced()) {
+        if (!result.complete()) {
+            sender.sendMessage(Messages.warning("The destination may already contain " + publishedName
+                    + ". Publication needs recovery. Inspect the journal before retrying or reloading CMI."));
+            if (result.replaced()) {
+                sender.sendMessage(Messages.info("Backup", result.backupPath().getFileName().toString()));
+            }
+        } else if (result.replaced()) {
             sender.sendMessage(Messages.success("Replaced " + publishedName + " with reviewed draft "
                     + stagedName + ". Backup: " + result.backupPath().getFileName() + '.'));
         } else if (!stagedName.equals(publishedName)) {
@@ -986,8 +944,8 @@ final class BookExportCommand implements TabExecutor {
         if (result.hasManifestWarning()) {
             sender.sendMessage(Messages.warning(result.manifestWarning()));
         }
-        if (plugin.getServer().getPluginManager().isPluginEnabled("CMI")) {
-            sender.sendMessage(Messages.info("CMI", "Publication is complete; run /cmi reload to load it"));
+        if (result.complete() && plugin.getServer().getPluginManager().isPluginEnabled("CMI")) {
+            sender.sendMessage(Messages.info("CMI", "Publication is complete. Run /cmi reload to load it"));
         }
     }
 
@@ -995,15 +953,7 @@ final class BookExportCommand implements TabExecutor {
         if (!require(sender, RELOAD, "reload BookExport")) {
             return true;
         }
-        try {
-            plugin.reloadRuntimeSettings();
-            sender.sendMessage(Messages.success("Configuration reloaded and validated."));
-        } catch (IOException exception) {
-            plugin.getLogger().warning("Configuration reload rejected: " + exception.getMessage());
-            sender.sendMessage(Messages.error(
-                    "Configuration reload failed; the previous runtime settings remain active."
-            ));
-        }
+        plugin.reloadRuntimeSettings(sender, RELOAD);
         return true;
     }
 
@@ -1034,6 +984,12 @@ final class BookExportCommand implements TabExecutor {
     }
 
     private boolean showRuntimeDebug(CommandSender sender) {
+        plugin.query(sender, DEBUG, exporter -> WorkflowStatus.writable(exporter.settings().publishedDirectory()),
+                writable -> sendRuntimeDebug(sender, writable));
+        return true;
+    }
+
+    private void sendRuntimeDebug(CommandSender sender, boolean writable) {
         BuildInfo build = plugin.buildInfo();
         sender.sendMessage(Messages.header("BookExport runtime diagnostics"));
         sender.sendMessage(Messages.info("Plugin", build.version()));
@@ -1051,9 +1007,8 @@ final class BookExportCommand implements TabExecutor {
         sender.sendMessage(Messages.info("Server", plugin.getServer().getVersion()));
         sender.sendMessage(Messages.info("Workflow", plugin.settings().workflowMode().key()));
         sender.sendMessage(Messages.info("Published directory writable",
-                Boolean.toString(Files.isWritable(plugin.settings().publishedDirectory()))));
+                Boolean.toString(writable)));
         sender.sendMessage(Messages.info("Last failure", plugin.lastFailure()));
-        return true;
     }
 
     private boolean showBookDebug(CommandSender sender) {
@@ -1092,11 +1047,18 @@ final class BookExportCommand implements TabExecutor {
         sender.sendMessage(Messages.info("Output mode", settings.colorMode().name().toLowerCase(Locale.ROOT)));
         sender.sendMessage(Messages.info("Document header", settings.cmiDocumentHeader()));
         sender.sendMessage(Messages.info("Page marker", settings.paginationMarkup()));
-        sender.sendMessage(Messages.info("Reminder", "Run /cmi reload after publishing a new file"));
+        if (plugin.getServer().getPluginManager().isPluginEnabled("CMI")) {
+            sender.sendMessage(Messages.info("Reminder", "Run /cmi reload only after publication is complete"));
+        }
         return true;
     }
 
     private boolean showWorkflowDebug(CommandSender sender) {
+        plugin.query(sender, DEBUG, WorkflowStatus::inspect, status -> sendWorkflowDebug(sender, status));
+        return true;
+    }
+
+    private void sendWorkflowDebug(CommandSender sender, WorkflowStatus status) {
         ExportSettings settings = plugin.settings();
         sender.sendMessage(Messages.header("BookExport workflow diagnostics"));
         sender.sendMessage(Messages.info("Config version", Integer.toString(settings.configVersion())));
@@ -1104,14 +1066,8 @@ final class BookExportCommand implements TabExecutor {
                 Boolean.toString(settings.directCompatibilityMode())));
         sender.sendMessage(Messages.info("Workflow mode", settings.workflowMode().key()));
         sender.sendMessage(Messages.info("Collision default", settings.publishCollisionMode().key()));
-        for (FileScope scope : FileScope.values()) {
-            showScopeStatus(sender, scope);
-        }
-        showTransactionDirectoryStatus(sender);
-        showManifestHealth(sender);
-        showRecoveryHealth(sender);
+        showWorkflowHealth(sender, status);
         sender.sendMessage(Messages.info("Last failure", plugin.lastFailure()));
-        return true;
     }
 
     private boolean preview(CommandSender sender, String requestedTitle) {
@@ -1124,20 +1080,27 @@ final class BookExportCommand implements TabExecutor {
             return true;
         }
         try {
-            ExportPreview preview = exporter.preview(player, requestedTitle);
-            sender.sendMessage(Messages.header("BookExport preview (no file written)"));
-            sender.sendMessage(Messages.info("Filename candidate", preview.filenameBase() + ".txt"));
-            sender.sendMessage(Messages.info(
-                    "Destination",
-                    plugin.settings().exportScope(false).displayName()
-            ));
-            sender.sendMessage(Messages.info("Pages", Integer.toString(preview.book().pageCount())));
-            sender.sendMessage(Messages.info("UTF-16 units", Integer.toString(preview.book().utf16Units())));
-            sender.sendMessage(Messages.info("UTF-8 bytes", Integer.toString(preview.utf8Bytes())));
+            BookSnapshot book = BookSnapshotReader.capture(player.getInventory().getItemInMainHand());
+            DraftManifest.Actor author = actor(player);
+            String extra = requestedTitle == null ? null : CUSTOM_TITLE;
+            plugin.query(sender, DEBUG, extra, exporter -> exporter.preview(book, author, requestedTitle, false),
+                    result -> sendPreview(sender, result));
         } catch (BookExportException exception) {
             sender.sendMessage(Messages.error(exception.getMessage()));
         }
         return true;
+    }
+
+    private void sendPreview(CommandSender sender, ExportPreview preview) {
+        sender.sendMessage(Messages.header("BookExport preview (no file written)"));
+        sender.sendMessage(Messages.info("Filename candidate", preview.filenameBase() + ".txt"));
+        sender.sendMessage(Messages.info(
+                "Destination",
+                plugin.settings().exportScope(false).displayName()
+        ));
+        sender.sendMessage(Messages.info("Pages", Integer.toString(preview.book().pageCount())));
+        sender.sendMessage(Messages.info("UTF-16 units", Integer.toString(preview.book().utf16Units())));
+        sender.sendMessage(Messages.info("UTF-8 bytes", Integer.toString(preview.utf8Bytes())));
     }
 
     private static boolean require(CommandSender sender, String permission, String action) {
@@ -1222,8 +1185,13 @@ final class BookExportCommand implements TabExecutor {
     }
 
     @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1) {
+    public List<String> suggest(CommandSourceStack source, String[] args) {
+        if (!plugin.ready()) {
+            return List.of();
+        }
+        CommandSender sender = source.getSender();
+        // BasicCommand receives zero tokens for the first space after a command or alias.
+        if (args.length <= 1) {
             List<String> options = new ArrayList<>();
             addIfPermitted(options, sender, EXPORT, "export");
             addIfPermitted(options, sender, EXPORT, "stage");
@@ -1239,7 +1207,7 @@ final class BookExportCommand implements TabExecutor {
                 options.add("list");
             }
             addIfPermitted(options, sender, RELOAD, "reload");
-            return filter(options, args[0]);
+            return filter(options, args.length == 0 ? "" : args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("admin")) {
             List<String> options = new ArrayList<>();
@@ -1268,19 +1236,19 @@ final class BookExportCommand implements TabExecutor {
                 && args[1].equalsIgnoreCase("review")
                 && sender.hasPermission(REVIEW)
                 && sender.hasPermission(LIST_STAGED)) {
-            return filter(stagedFilenameOptions(), args[2]);
+            return filter(plugin.suggestions().staged(), args[2]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")
                 && (args[1].equalsIgnoreCase("approve") || args[1].equalsIgnoreCase("changes"))
                 && sender.hasPermission(APPROVE)
                 && sender.hasPermission(LIST_STAGED)) {
-            return filter(stagedFilenameOptions(), args[2]);
+            return filter(plugin.suggestions().staged(), args[2]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")
                 && args[1].equalsIgnoreCase("publish")
                 && sender.hasPermission(PUBLISH)
                 && sender.hasPermission(LIST_STAGED)) {
-            return filter(stagedFilenameOptions(), args[2]);
+            return filter(plugin.suggestions().staged(), args[2]);
         }
         if (args.length == 4 && args[0].equalsIgnoreCase("admin")
                 && args[1].equalsIgnoreCase("publish") && sender.hasPermission(PUBLISH)) {
@@ -1298,7 +1266,7 @@ final class BookExportCommand implements TabExecutor {
                 && args[1].equalsIgnoreCase("history")
                 && args[2].equalsIgnoreCase("show")
                 && sender.hasPermission(HISTORY)) {
-            return filter(historyIdOptions(), args[3]);
+            return filter(plugin.suggestions().history(), args[3]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")
                 && args[1].equalsIgnoreCase("recovery")
@@ -1309,7 +1277,7 @@ final class BookExportCommand implements TabExecutor {
                 && args[1].equalsIgnoreCase("recovery")
                 && args[2].equalsIgnoreCase("show")
                 && sender.hasPermission(RECOVERY)) {
-            return filter(recoveryIdOptions(), args[3]);
+            return filter(plugin.suggestions().recovery(), args[3]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("debug") && sender.hasPermission(DEBUG)) {
             return filter(debugOptions(), args[1]);
@@ -1319,34 +1287,6 @@ final class BookExportCommand implements TabExecutor {
             return filter(debugOptions(), args[2]);
         }
         return List.of();
-    }
-
-    private List<String> stagedFilenameOptions() {
-        try {
-            return exporter.listFiles(FileScope.STAGED);
-        } catch (BookExportException exception) {
-            return List.of();
-        }
-    }
-
-    private List<String> historyIdOptions() {
-        try {
-            return exporter.manifestHistory().stream()
-                    .map(DraftManifest::draftId)
-                    .map(UUID::toString)
-                    .toList();
-        } catch (BookExportException exception) {
-            return List.of();
-        }
-    }
-
-    private List<String> recoveryIdOptions() {
-        return exporter.recoveryReport().entries().stream()
-                .map(PublicationRecoveryEntry::transactionId)
-                .filter(java.util.Objects::nonNull)
-                .map(UUID::toString)
-                .distinct()
-                .toList();
     }
 
     private static List<String> debugOptions() {

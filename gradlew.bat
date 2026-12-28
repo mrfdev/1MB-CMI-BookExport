@@ -51,6 +51,10 @@ if exist "%APP_HOME%\gradle\gradle-daemon-jvm.properties" (
     echo ERROR: Remove the local Gradle daemon JVM criteria file so Oracle JDK 25 can be selected. 1>&2
     goto fail
 )
+call :bookexportCheckJdk "%BOOKEXPORT_BUILD_JAVA_HOME%" 25
+if errorlevel 1 goto fail
+call :bookexportCheckJdk "%BOOKEXPORT_TEST_JAVA_HOME%" 27
+if errorlevel 1 goto fail
 set "JAVA_HOME=%BOOKEXPORT_BUILD_JAVA_HOME%"
 
 set JAVA_HOME=%JAVA_HOME:"=%
@@ -75,6 +79,19 @@ goto fail
     "-Dorg.gradle.java.installations.paths=" ^
     "-Dorg.gradle.java.installations.auto-detect=false" ^
     "-Dorg.gradle.java.installations.auto-download=false" %*
+goto end
+
+:bookexportCheckJdk
+if not exist "%~1\bin\javac.exe" goto bookexportJdkError
+"%~1\bin\java.exe" -XshowSettings:properties -version 2>&1 | findstr /R /C:"java\.specification\.version = %~2$" >nul
+if errorlevel 1 goto bookexportJdkError
+"%~1\bin\java.exe" -XshowSettings:properties -version 2>&1 | findstr /R /C:"java\.vendor = Oracle Corporation$" >nul
+if errorlevel 1 goto bookexportJdkError
+exit /b 0
+
+:bookexportJdkError
+echo ERROR: BookExport requires an installed Oracle JDK %~2 at "%~1". 1>&2
+exit /b 1
 
 :end
 @rem End local scope for the variables with windows NT shell

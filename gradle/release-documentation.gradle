@@ -1,0 +1,259 @@
+// A clean recompile is a new candidate. Keep the tested release and its digests
+// independent of transient builds, including failed attempts.
+def release = new Properties()
+file('gradle/release.properties').withInputStream { release.load(it) }
+def pluginVersion = release.version
+def buildNumber = release.buildNumber
+def javaTarget = release.javaTarget.toInteger()
+def paperTarget = release.paperTarget
+def paperApiVersion = release.paperApiVersion
+def paperBuild = release.paperBuild
+def paperChannel = release.paperChannel
+def paperServerJarFileName = "paper-${paperTarget}-${paperBuild}.jar".toString()
+def paperServerSha256 = release.paperServerSha256
+def buildJdkVersion = release.buildJdkVersion
+def compatibilityJdkVersion = release.compatibilityJdkVersion
+def releaseMainArtifactSha256 = release.mainSha256
+def artifactFileName = "1MB-BookExport-v${pluginVersion}-${buildNumber}-j${javaTarget}-${paperTarget}.jar".toString()
+
+def releaseDocumentationFiles = files(
+        'CHANGELOG.md',
+        'AGENTS.md',
+        'README.md',
+        'checklist-bookexport.md',
+        'feature-improvements-bookexport.md',
+        fileTree('docs') {
+            include '**/*.md'
+            include 'plugin-docs.yml'
+            exclude { details ->
+                !details.directory && details.path.startsWith('verification/') && details.name != "build-${buildNumber}.md"
+            }
+        }
+)
+
+tasks.register('verifyReleaseDocumentation') {
+    group = 'verification'
+    description = 'Check documentation for the last release, independent of in-progress compiler attempts.'
+    inputs.files(releaseDocumentationFiles)
+    inputs.file('gradle/release.properties')
+    doLast {
+        List<String> failures = []
+        String artifactStem = artifactFileName - '.jar'
+        Set<String> expectedArtifactNames = [
+                artifactFileName.toString(),
+                "${artifactStem}-sources.jar".toString(),
+                "${artifactStem}-javadoc.jar".toString()
+        ] as Set
+        def artifactPattern =
+                ~/1MB-BookExport-v\d+\.\d+\.\d+-\d{3,}-j\d+-[\d.]+(?:-(?:sources|javadoc))?\.jar/
+        def paperApiPattern = ~/(?i)\b\d+\.\d+(?:\.\d+)?\.build\.\d+-(?:alpha|beta|stable)\b/
+        def jdkPatchPattern = ~/(?<![\d.])(?:25|26|27)\.0\.\d+(?:\.\d+)?(?!\d|\.\d)/
+        def releaseBuildPattern = ~/(?i)\b(?:release\s+)?build(?:\s+|:\s*)[`"'#]?(\d{3,})\b/
+        def paperTargetPattern = ~/(?i)\bPaper(?:\s+API)?\s+(\d+\.\d+(?:\.\d+)?)\b/
+        def structuredPaperTargetPattern = ~/(?i)^\s*paper_target:\s*["']?(\d+\.\d+(?:\.\d+)?)\b/
+        def paperReleaseBuildPattern =
+                ~/(?i)\bPaper\s+`?\d+(?:\.\d+){1,2}`?(?:\s+`?(?:stable|beta|alpha)`?)?\s+build\s+[`#]?(\d+)\b/
+        def paperApiBuildPattern = ~/(?i)\bPaper\s+API\s+build\s+[`#]?(\d+)\b/
+        def structuredPaperBuildPattern = ~/(?i)^\s*paper_build:\s*["']?(\d+)\b/
+        def compatibilityBuildPattern = ~/(?i)\bcompatibility build\s+[`#]?(\d+)\b/
+        def paperJarPattern = ~/(?i)\bpaper-\d+(?:\.\d+){1,2}(?:-\d+)?\.jar\b/
+        def explicitJavaTargetPatterns = [
+                ~/(?i)(?:Java\s+(?:bytecode|target|toolchain)|--release|java_target:)\D{0,24}(\d{1,2})\b/,
+                ~/(?i)\bJava\s+(\d{1,2})\s+(?:bytecode|class(?:-file)?s?|toolchain)\b/,
+                ~/(?i)\b(?:targets?|compiled\s+for|requires?)\D{0,32}\bJava\s+(\d{1,2})(?![\d.])/,
+                ~/(?i)\bJava\s+(\d{1,2})\s+(?:or\s+newer|or\s+later)\b/
+        ]
+        def paperChannelPatterns = [
+                ~/(?i)\bPaper\s+\d+(?:\.\d+){1,2}\s+`?(stable|beta|alpha)`?\s+build\b/,
+                ~/(?i)\bPaper\s+\d+(?:\.\d+){1,2}.{0,40}?\b(stable|beta|alpha)\s+channel\b/,
+                ~/(?i)\b(stable|beta|alpha)\s+Paper\s+\d+(?:\.\d+){1,2}\b/,
+                ~/(?i)^\s*paper_channel:\s*["']?(stable|beta|alpha)\b/
+        ]
+        def bookExportVersionPatterns = [
+                ~/(?i)\bBookExport(?:\s+version)?\s*(?:\|\s*)?[`"']?(\d+\.\d+\.\d+)\b/,
+                ~/(?i)\/version\s+BookExport.{0,48}?(\d+\.\d+\.\d+)\b/,
+                ~/(?i)\bThe\s+(\d+\.\d+\.\d+)\s+release\b/,
+                ~/(?i)\bCompleted\s+for\s+the\s+(\d+\.\d+\.\d+)\s+compatibility\s+cycle\b/,
+                ~/^\s*version:\s*["']?(\d+\.\d+\.\d+)\b/
+        ]
+        def negativeCompatibilityPattern =
+                ~/(?i)\b(?:unsupported|not\s+supported|does\s+not\s+support)\b/
+        String historicalReleaseMarker = '<!-- release-metadata-history -->'
+        releaseDocumentationFiles.files.each { documentationFile ->
+            String content = documentationFile.getText('UTF-8')
+            content.eachLine { line ->
+                boolean historicalReleaseLine = line.contains(historicalReleaseMarker)
+                if (!historicalReleaseLine) {
+                    def compatibility = compatibilityBuildPattern.matcher(line)
+                    while (compatibility.find()) {
+                        if (compatibility.group(1) != release.compatibilityPaperBuild) {
+                            failures.add("${documentationFile} contains stale compatibility build ${compatibility.group(1)}")
+                        }
+                    }
+                    def artifactMatcher = artifactPattern.matcher(line)
+                    while (artifactMatcher.find()) {
+                        if (!expectedArtifactNames.contains(artifactMatcher.group())) {
+                            failures.add("${documentationFile} contains stale artifact ${artifactMatcher.group()}")
+                        }
+                    }
+
+                    def jdkPatchMatcher = jdkPatchPattern.matcher(line)
+                    while (jdkPatchMatcher.find()) {
+                        if (!(jdkPatchMatcher.group() in [buildJdkVersion, compatibilityJdkVersion])) {
+                            failures.add("${documentationFile} contains stale JDK patch ${jdkPatchMatcher.group()}")
+                        }
+                    }
+
+                    Set<Integer> paperBuildPositions = [] as Set
+                    [paperReleaseBuildPattern, paperApiBuildPattern].each { pattern ->
+                        def matcher = pattern.matcher(line)
+                        while (matcher.find()) {
+                            paperBuildPositions.add(matcher.start(1))
+                        }
+                    }
+                    def releaseBuildMatcher = releaseBuildPattern.matcher(line)
+                    while (releaseBuildMatcher.find()) {
+                        if (!paperBuildPositions.contains(releaseBuildMatcher.start(1)) && releaseBuildMatcher.group(1) != buildNumber) {
+                            failures.add("${documentationFile} contains stale BookExport build ${releaseBuildMatcher.group(1)}")
+                        }
+                    }
+
+                    def paperJarMatcher = paperJarPattern.matcher(line)
+                    while (paperJarMatcher.find()) {
+                        if (paperJarMatcher.group() != paperServerJarFileName) {
+                            failures.add("${documentationFile} contains stale Paper jar ${paperJarMatcher.group()}")
+                        }
+                    }
+
+                    bookExportVersionPatterns.each { pattern ->
+                        def versionMatcher = pattern.matcher(line)
+                        while (versionMatcher.find()) {
+                            if (versionMatcher.group(1) != pluginVersion) {
+                                failures.add("${documentationFile} contains stale BookExport version ${versionMatcher.group(1)}")
+                            }
+                        }
+                    }
+
+                    explicitJavaTargetPatterns.each { pattern ->
+                        def explicitJavaTargetMatcher = pattern.matcher(line)
+                        while (explicitJavaTargetMatcher.find()) {
+                            if (explicitJavaTargetMatcher.group(1).toInteger() != javaTarget) {
+                                failures.add("${documentationFile} contains stale Java target ${explicitJavaTargetMatcher.group(1)}")
+                            }
+                        }
+                    }
+
+                    line.split(/(?i)\s*(?:[.;]\s+|\b(?:while|but|whereas)\b)\s*/).each { clause ->
+                        boolean negativeCompatibilityClause =
+                                negativeCompatibilityPattern.matcher(clause).find()
+                        if (!negativeCompatibilityClause) {
+                            def paperApiMatcher = paperApiPattern.matcher(clause)
+                            while (paperApiMatcher.find()) {
+                                if (!paperApiMatcher.group().equalsIgnoreCase(paperApiVersion)) {
+                                    failures.add("${documentationFile} contains stale Paper API ${paperApiMatcher.group()}")
+                                }
+                            }
+
+                            [paperTargetPattern, structuredPaperTargetPattern].each { pattern ->
+                                def paperTargetMatcher = pattern.matcher(clause)
+                                while (paperTargetMatcher.find()) {
+                                    if (paperTargetMatcher.group(1) != paperTarget) {
+                                        failures.add("${documentationFile} contains stale Paper target ${paperTargetMatcher.group(1)}")
+                                    }
+                                }
+                            }
+
+                            [paperReleaseBuildPattern, paperApiBuildPattern, structuredPaperBuildPattern].each { pattern ->
+                                def paperBuildMatcher = pattern.matcher(clause)
+                                while (paperBuildMatcher.find()) {
+                                    if (paperBuildMatcher.group(1) != paperBuild) {
+                                        failures.add("${documentationFile} contains stale Paper build ${paperBuildMatcher.group(1)}")
+                                    }
+                                }
+                            }
+
+                            paperChannelPatterns.each { pattern ->
+                                def paperChannelMatcher = pattern.matcher(clause)
+                                while (paperChannelMatcher.find()) {
+                                    if (!paperChannelMatcher.group(1).equalsIgnoreCase(paperChannel)) {
+                                        failures.add("${documentationFile} contains stale Paper channel ${paperChannelMatcher.group(1)}")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Map<File, List<String>> requiredDocumentationTokens = new LinkedHashMap<>()
+        requiredDocumentationTokens.put(file('CHANGELOG.md'), [
+                "${pluginVersion} build ${buildNumber}", paperApiVersion, "compatibility build ${release.compatibilityPaperBuild}"
+        ])
+        requiredDocumentationTokens.put(file('README.md'), [
+                        pluginVersion,
+                        "build `${buildNumber}`",
+                        paperApiVersion,
+                        "${paperChannel} build ${paperBuild}",
+                        paperServerJarFileName,
+                        paperServerSha256,
+                        release.compatibilityPaperSha256,
+                        "compatibility build ${release.compatibilityPaperBuild}",
+                        artifactFileName,
+                        releaseMainArtifactSha256,
+                        buildJdkVersion,
+                        compatibilityJdkVersion
+                ])
+        requiredDocumentationTokens.put(file('docs/installation.md'), [
+                        "${pluginVersion} build ${buildNumber}",
+                        paperApiVersion,
+                        artifactFileName,
+                        buildJdkVersion,
+                        compatibilityJdkVersion
+                ])
+        requiredDocumentationTokens.put(file('checklist-bookexport.md'), [
+                        "Build ${buildNumber}",
+                        artifactFileName,
+                        "build ${paperBuild}",
+                        releaseMainArtifactSha256,
+                        buildJdkVersion,
+                        compatibilityJdkVersion
+                ])
+        requiredDocumentationTokens.put(file('docs/plugin-docs.yml'), [
+                        "version: \"${pluginVersion}\"",
+                        "build: \"${buildNumber}\"",
+                        "artifact: \"${artifactFileName}\"",
+                        "java_target: \"${javaTarget}\"",
+                        "paper_target: \"${paperTarget}\"",
+                        "paper_api: \"${paperApiVersion}\"",
+                        "paper_build: \"${paperBuild}\"",
+                        "paper_channel: \"${paperChannel}\""
+                ])
+        requiredDocumentationTokens.put(file('feature-improvements-bookexport.md'), [
+                        pluginVersion,
+                        "build ${buildNumber}",
+                        paperApiVersion,
+                        releaseMainArtifactSha256,
+                        buildJdkVersion,
+                        compatibilityJdkVersion
+                ])
+        requiredDocumentationTokens.put(file("docs/verification/build-${buildNumber}.md"), [
+                pluginVersion, paperApiVersion, paperServerSha256, artifactFileName,
+                releaseMainArtifactSha256, release.sourcesSha256, release.javadocSha256,
+                release.compatibilityPaperSha256, "compatibility build ${release.compatibilityPaperBuild}"
+        ])
+        requiredDocumentationTokens.each { documentationFile, tokens ->
+            String content = documentationFile.getText('UTF-8')
+            tokens.each { token ->
+                if (!content.contains(token)) {
+                    failures.add("${documentationFile} is missing release token ${token}")
+                }
+            }
+        }
+
+        if (!failures.isEmpty()) {
+            throw new GradleException("Release metadata drift detected:\n - " + failures.join('\n - '))
+        }
+        println "Release metadata verified: ${pluginVersion} build ${buildNumber}, Java ${javaTarget}, Paper ${paperTarget} build ${paperBuild} ${paperChannel}."
+    }
+}

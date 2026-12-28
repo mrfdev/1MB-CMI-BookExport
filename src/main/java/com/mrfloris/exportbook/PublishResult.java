@@ -14,6 +14,11 @@ record PublishResult(
         DraftManifest manifest,
         String manifestWarning
 ) {
+    boolean complete() {
+        return archived() && !hasArchiveWarning() && !hasManifestWarning()
+                && manifest != null && manifest.publicationStatus() == DraftPublicationStatus.PUBLISHED;
+    }
+
     boolean archived() {
         return archivedPath != null;
     }

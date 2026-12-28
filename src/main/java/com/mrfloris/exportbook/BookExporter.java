@@ -1,8 +1,5 @@
 package com.mrfloris.exportbook;
 
-import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,11 +17,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/** Snapshots, renders, and writes complete collision-safe book exports. */
+/** One immutable configuration for rendering and serial workflow I/O. No server objects cross this boundary. */
 final class BookExporter {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH-mm-ss", Locale.ROOT);
@@ -33,21 +31,19 @@ final class BookExporter {
             "%(?:title|book_title|author|player|uuid|date|time|timestamp|pages)%"
     );
 
-    private final ExportBookPlugin plugin;
+    private final ExportSettings settings;
+    private final Logger logger;
     private final Clock clock;
     private final DraftManifestStore manifestStore;
     private final PublicationCoordinator publicationCoordinator;
 
-    BookExporter(ExportBookPlugin plugin) {
-        this(plugin, Clock.systemDefaultZone());
-    }
-
-    BookExporter(ExportBookPlugin plugin, Clock clock) {
-        this.plugin = plugin;
+    BookExporter(ExportSettings settings, Logger logger, Clock clock) {
+        this.settings = settings;
+        this.logger = logger;
         this.clock = clock;
         this.manifestStore = new DraftManifestStore(clock);
         PublicationTransactionStore transactionStore = new PublicationTransactionStore(
-                plugin.settings().transactionDirectory(),
+                settings.transactionDirectory(),
                 clock
         );
         this.publicationCoordinator = new PublicationCoordinator(
@@ -57,18 +53,12 @@ final class BookExporter {
         );
     }
 
-    ExportPreview preview(Player player, String requestedTitle) throws BookExportException {
-        ItemStack heldItem = player.getInventory().getItemInMainHand();
-        if (!BookSnapshotReader.isSupportedBook(heldItem)) {
-            throw new BookExportException("Hold a written book or book and quill in your main hand.");
-        }
+    ExportSettings settings() {
+        return settings;
+    }
 
-        BookSnapshot book;
-        try {
-            book = BookSnapshotReader.read(heldItem);
-        } catch (IllegalArgumentException exception) {
-            throw new BookExportException("The held item does not contain valid book data.", exception);
-        }
+    ExportPreview preview(BookSnapshot book, DraftManifest.Actor player, String requestedTitle, boolean forceStage)
+            throws BookExportException {
         if (book.pages().isEmpty()) {
             throw new BookExportException("The held book has no pages to export.");
         }
@@ -77,7 +67,6 @@ final class BookExporter {
         Instant createdAt = clock.instant();
         LocalDateTime exportedAt = LocalDateTime.ofInstant(createdAt, clock.getZone());
         Map<String, String> placeholders = filenamePlaceholders(player, book, resolvedTitle, exportedAt);
-        ExportSettings settings = plugin.settings();
         String templatedName = replacePlaceholders(settings.filenameFormat(), placeholders);
         String filenameBase = FilenameSanitizer.sanitize(
                 templatedName,
@@ -88,23 +77,19 @@ final class BookExporter {
             throw new BookExportException("The configured filename template produced an empty filename.");
         }
 
-        String content = BookTextRenderer.render(player.getName(), book, exportedAt, settings);
+        if (settings.exportScope(forceStage) == FileScope.STAGED) {
+            filenameBase = FilenameSanitizer.appendCollisionSuffix(filenameBase, "",
+                    settings.maximumFilenameLength(), DraftManifestStore.MANIFEST_SUFFIX,
+                    DraftManifestStore.CREATION_MARKER_SUFFIX);
+        }
+
+        String content = BookTextRenderer.render(player.name(), book, exportedAt, settings);
         int bytes = content.getBytes(StandardCharsets.UTF_8).length;
         return new ExportPreview(book, resolvedTitle, filenameBase, content, bytes, createdAt);
     }
 
-    ExportResult export(Player player, String requestedTitle) throws BookExportException {
-        return write(player, requestedTitle, false);
-    }
-
-    ExportResult stage(Player player, String requestedTitle) throws BookExportException {
-        return write(player, requestedTitle, true);
-    }
-
-    private ExportResult write(Player player, String requestedTitle, boolean forceStage)
+    ExportResult write(ExportPreview preview, DraftManifest.Actor player, boolean forceStage)
             throws BookExportException {
-        ExportPreview preview = preview(player, requestedTitle);
-        ExportSettings settings = plugin.settings();
         FileScope scope = settings.exportScope(forceStage);
         Path path;
         DraftManifest manifest = null;
@@ -128,7 +113,7 @@ final class BookExporter {
                     DraftReview review = manifestStore.createNative(
                             path,
                             preview.filenameBase() + ".txt",
-                            actor(player.getName(), player.getUniqueId()),
+                            player,
                             preview.book().plainAuthor(),
                             preview.book().pageCount(),
                             preview.book().utf16Units(),
@@ -146,14 +131,14 @@ final class BookExporter {
                 }
             }
         } catch (IOException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Unable to write a BookExport " + scope.key() + " file.", exception);
+            logger.log(Level.SEVERE, "Unable to write a BookExport " + scope.key() + " file.", exception);
             throw new BookExportException("Unable to write the " + scope.key() + " file. Check the server log.", exception);
         }
 
         if (settings.debugLogging()) {
-            plugin.getLogger().info((scope == FileScope.STAGED ? "Staged " : "Published directly ")
+            logger.info((scope == FileScope.STAGED ? "Staged " : "Published directly ")
                     + path.getFileName()
-                    + " for " + player.getName()
+                    + " for " + player.name()
                     + " (pages=" + preview.book().pageCount()
                     + ", utf16Units=" + preview.book().utf16Units()
                     + ", bytes=" + preview.utf8Bytes()
@@ -171,13 +156,33 @@ final class BookExporter {
     }
 
     List<String> listFiles(FileScope scope) throws BookExportException {
-        Path directory = scope.directory(plugin.settings());
+        Path directory = scope.directory(settings);
         try {
             return BookFileStore.listTextFiles(directory);
         } catch (IOException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Unable to list BookExport " + scope.key() + " files.", exception);
+            logger.log(Level.SEVERE, "Unable to list BookExport " + scope.key() + " files.", exception);
             throw new BookExportException("Unable to list " + scope.displayName() + ". Check the server log.", exception);
         }
+    }
+
+    record Listing(ListPage page, List<String> files, Map<String, DraftListStatus> statuses) {
+    }
+
+    Listing listing(ListCommandRequest request) throws BookExportException {
+        List<String> files = listFiles(request.scope());
+        ListPage page = ListPage.calculate(files.size(), request.page(), settings.listPageSize());
+        List<String> visible = List.copyOf(files.subList(page.fromIndex(), page.toIndex()));
+        Map<String, DraftListStatus> statuses = new HashMap<>();
+        if (request.scope() == FileScope.STAGED) {
+            for (String file : visible) {
+                try {
+                    statuses.put(file, DraftListStatus.from(reviewDraft(file)));
+                } catch (BookExportException exception) {
+                    statuses.put(file, DraftListStatus.CORRUPT);
+                }
+            }
+        }
+        return new Listing(page, visible, Map.copyOf(statuses));
     }
 
     DraftReview reviewDraft(String stagedFilename) throws BookExportException {
@@ -218,20 +223,18 @@ final class BookExporter {
     }
 
     List<DraftManifest> manifestHistory() throws BookExportException {
-        ExportSettings settings = plugin.settings();
         try {
             return manifestStore.listHistoryMetadata(
                     settings.stagingDirectory(),
                     settings.archiveDirectory()
             );
         } catch (IOException exception) {
-            plugin.getLogger().warning("Unable to list BookExport manifest history: " + safeMessage(exception));
+            logger.warning("Unable to list BookExport manifest history: " + safeMessage(exception));
             throw new BookExportException("Unable to list manifest history. Check the server log.", exception);
         }
     }
 
     DraftManifest manifestHistory(UUID draftId) throws BookExportException {
-        ExportSettings settings = plugin.settings();
         try {
             Optional<DraftManifest> match = manifestStore.findHistoryById(
                     settings.stagingDirectory(),
@@ -243,13 +246,12 @@ final class BookExporter {
                     "No manifest history record uses ID " + draftId + '.'
             ));
         } catch (IOException exception) {
-            plugin.getLogger().warning("Unable to find BookExport manifest history: " + safeMessage(exception));
+            logger.warning("Unable to find BookExport manifest history: " + safeMessage(exception));
             throw new BookExportException("Unable to inspect manifest history. Check the server log.", exception);
         }
     }
 
     ManifestHealth manifestHealth() throws BookExportException {
-        ExportSettings settings = plugin.settings();
         Path staging = settings.stagingDirectory();
         List<String> stagedFiles = listFiles(FileScope.STAGED);
         Set<String> pairedSidecars = new HashSet<>();
@@ -300,8 +302,8 @@ final class BookExporter {
                     .map(Path::toString)
                     .toList();
             sidecarCount = Math.toIntExact(workflowNames.stream()
-                    .filter(name -> name.endsWith(DraftManifestStore.MANIFEST_SUFFIX))
                     .map(name -> name.toLowerCase(Locale.ROOT))
+                    .filter(name -> name.endsWith(DraftManifestStore.MANIFEST_SUFFIX))
                     .filter(name -> !pairedSidecars.contains(name))
                     .count());
             creationMarkerCount = Math.toIntExact(workflowNames.stream()
@@ -350,27 +352,31 @@ final class BookExporter {
         PublishResult result;
         try {
             result = publicationCoordinator.publish(
-                    plugin.settings(),
+                    settings,
                     stagedFilename,
                     collisionMode,
                     actor
             );
         } catch (BookExportException exception) {
-            if (exception.getCause() != null) {
-                plugin.getLogger().log(
+            if (exception.getCause() instanceof DraftManifestStore.ReviewRejected) {
+                logger.info("Publication declined by draft review: "
+                        + boundedSingleLineMessage(exception.getMessage(), "review required"));
+            } else if (exception.getCause() != null) {
+                logger.log(
                         Level.SEVERE,
                         "Reviewed BookExport publication did not complete: "
                                 + boundedSingleLineMessage(exception.getMessage(), "publication failed"),
                         exception
                 );
-            } else if (plugin.settings().debugLogging()) {
-                plugin.getLogger().info("Rejected reviewed publication: "
+            } else if (settings.debugLogging()) {
+                logger.info("Rejected reviewed publication: "
                         + boundedSingleLineMessage(exception.getMessage(), "validation failed"));
             }
             throw exception;
         }
 
-        plugin.getLogger().info("Published staged file " + result.stagedPath().getFileName()
+        logger.info((result.complete() ? "Published staged file " : "Publication requires recovery for ")
+                + result.stagedPath().getFileName()
                 + " as " + result.publishedPath().getFileName()
                 + " by " + actor.name()
                 + " (collisionMode=" + collisionMode.key()
@@ -381,29 +387,29 @@ final class BookExporter {
                 + ", checksum=" + (result.manifest() == null
                 ? "recovery-pending" : result.manifest().effectiveFingerprint().sha256()) + ')');
         if (result.hasArchiveWarning()) {
-            plugin.getLogger().warning(result.archiveWarning());
+            logger.warning(result.archiveWarning());
         }
         if (result.hasManifestWarning()) {
-            plugin.getLogger().warning(result.manifestWarning());
+            logger.warning(result.manifestWarning());
         }
         return result;
     }
 
     PublicationRecoveryReport recoveryReport() {
-        return publicationCoordinator.recoveryReport(plugin.settings());
+        return publicationCoordinator.recoveryReport(settings);
     }
 
     private Path resolveStagedPath(String stagedFilename) throws BookExportException {
         try {
-            return BookFileStore.resolveStagedFile(plugin.settings().stagingDirectory(), stagedFilename);
+            return BookFileStore.resolveStagedFile(settings.stagingDirectory(), stagedFilename);
         } catch (IOException exception) {
-            plugin.getLogger().warning("Unable to resolve a staged BookExport file: " + safeMessage(exception));
+            logger.warning("Unable to resolve a staged BookExport file: " + safeMessage(exception));
             throw new BookExportException("Unable to access the staged file. Check the server log.", exception);
         }
     }
 
     private BookExportException manifestFailure(String action, Path stagedPath, IOException exception) {
-        plugin.getLogger().warning("Unable to " + action + " BookExport draft "
+        logger.warning("Unable to " + action + " BookExport draft "
                 + stagedPath.getFileName() + ": " + safeMessage(exception));
         return new BookExportException(safeMessage(exception), exception);
     }
@@ -414,14 +420,10 @@ final class BookExporter {
             String decision
     ) {
         DraftManifest manifest = review.manifest();
-        plugin.getLogger().info("Draft " + manifest.draftId() + " ("
+        logger.info("Draft " + manifest.draftId() + " ("
                 + review.draftPath().getFileName() + ") marked " + decision
                 + " by " + actor.name()
                 + " (checksum=" + manifest.reviewDecision().fingerprint().sha256() + ")");
-    }
-
-    private static DraftManifest.Actor actor(String name, UUID uuid) {
-        return new DraftManifest.Actor(name, uuid);
     }
 
     private static String safeMessage(IOException exception) {
@@ -459,7 +461,7 @@ final class BookExporter {
     }
 
     private Map<String, String> filenamePlaceholders(
-            Player player,
+            DraftManifest.Actor player,
             BookSnapshot book,
             String resolvedTitle,
             LocalDateTime exportedAt
@@ -468,8 +470,8 @@ final class BookExporter {
         values.put("%title%", resolvedTitle);
         values.put("%book_title%", book.plainTitle().isBlank() ? "untitled" : book.plainTitle());
         values.put("%author%", book.plainAuthor().isBlank() ? "unknown" : book.plainAuthor());
-        values.put("%player%", player.getName());
-        values.put("%uuid%", player.getUniqueId().toString());
+        values.put("%player%", player.name());
+        values.put("%uuid%", player.uuid().toString());
         values.put("%date%", DATE.format(exportedAt));
         values.put("%time%", TIME.format(exportedAt));
         values.put("%timestamp%", TIMESTAMP.format(exportedAt));
