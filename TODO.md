@@ -33,9 +33,16 @@ The next-version worktree combines the planned maintenance, author and publishin
 - [x] Run 344 automated tests on Oracle JDK 27, including both case-sensitive checks.
 - [x] Verify the same build 026 artifact on Paper 26.4.1 builds 90 and 91. All 14 scenarios passed, including upgrades and clean restarts. See [the report](docs/verification/build-026.md).
 
+## Merge and push to GitHub
+
+Keep the live server untouched throughout. Retain a complete matching snapshot of the old workflow for rollback.
+
+- [ ] Commit the existing build 025 work on `master` before merging. Recheck the working tree against `maintenance/2.0.3` and reuse its commit (`a028ae8`) if it still matches. Preserve any newer edits separately.
+- [ ] Merge `next-version` into `master`. Verify the merged tree against the tested build 026 source and [release record](docs/verification/build-026.md).
+- [ ] Push `master`, `next-version` and `maintenance/2.0.3` to GitHub and verify each remote branch matches its local commit. Keep the maintenance branch available for 2.0.3 fixes.
+
 ## Remaining checks and follow-up
 
 - [ ] Complete the [manual checklist](checklist-bookexport.md) with graphical Java and Bedrock clients, including clipboard, hover and accessibility checks. Protocol clients cannot verify visual layout.
 - [ ] Decide which optional policies to enable for the actual server and agree on a retention policy for superseded drafts. Never automatically delete recovery evidence.
 - [ ] Review the [remaining backlog](feature-improvements-bookexport.md) for additional renderers, translations, storage management and test infrastructure.
-- [ ] Review and merge the tested branch when ready. Keep a complete matching snapshot of the old workflow for rollback.
