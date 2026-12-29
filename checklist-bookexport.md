@@ -4,9 +4,9 @@ Use this checklist for an in-game review on the dedicated Paper 26.4.1 BookExpor
 
 ## Automated baseline
 
-- Build 026 uses Oracle JDK 25.0.5.1 for compilation, Java 25 class files, and Paper API `26.4.1.build.91-beta`.
+- Build 036 uses Oracle JDK 25.0.5.1 for compilation, Java 25 class files, and Paper API `26.4.1.build.91-beta`.
 - The Gradle test worker, isolated Paper 26.4.1 BETA build 91 and compatibility build 90 use Oracle JDK 27.0.1.1.
-- Main JAR SHA-256: `342bc5075ff65224d0f7a584dd6adb9f168e7a227a38c81fc96747a847238831`.
+- Main JAR SHA-256: `8eba1157b0dc8693c23c8dfca592ca1890031e92a075def05ef3732ef4ed76d5`.
 
 - [x] Verify first-space completions on both command names with restricted and privileged senders. Confirm they never expose unauthorized filenames or replacement options.
 - [x] Check that an edited draft and a changes-requested draft stay blocked, with no CMI reload advice.
@@ -15,7 +15,11 @@ Use this checklist for an in-game review on the dedicated Paper 26.4.1 BookExpor
 - [x] Confirm a queued export is discarded on disconnect and distinguish it from a write that started before the player left.
 - [x] Verify 100 writable pages with blank pages and a 1,024-unit page produce exactly 99 boundaries without changing held metadata.
 
-See the [current verification record](docs/verification/build-026.md) for executed checks and results.
+- [x] Run all ten [synthetic book fixtures](docs/local-testing.md#synthetic-books) on both local Paper builds and compare the plain, MiniMessage and Markdown exports.
+- [x] Verify explicit offhand selection, separate markup grants, private JSON, history filters, confirmed discard, prune age checks and Dutch validation.
+- [x] Verify a labelled CMI second page and its viewer placeholder after an explicitly enabled full refresh request.
+
+See the [current verification record](docs/verification/build-036.md) for executed checks and results.
 Earlier results are retained under [release verification](docs/verification/).
 
 The sections below are a fresh manual test record. Record observations for the
@@ -39,11 +43,20 @@ force-kill a server.
 - [ ] Result: PASS / PASS WITH NOTES / FAIL
 - [ ] Screenshots or relevant log lines attached:
 
+## Client display and accessibility
+
+- [ ] Record the client edition, version, language, UI scale and any Bedrock bridge version. Repeat as an operator and a restricted author.
+- [ ] Hold different books in each hand. Check the preview name, suggested stage action and actual receipt with and without `--offhand`.
+- [ ] Verify that the copy action puts the exact filename on the clipboard, including Unicode and a collision suffix. Paste into an unsent local chat draft and clear it.
+- [ ] Inspect hover help, focus order, page navigation, narrow-screen wrapping, contrast and whether all actions can be reached by typing commands.
+- [ ] Check that assistive output conveys each state without relying on color. Verify suggestions do not execute approval, publication or removal on click.
+- [ ] Check that a touch user without hover can still identify and enter each command. Confirm the full filename and draft state remain accessible.
+
 ## Before connecting
 
 - [ ] An administrator confirms the newest BookExport JAR is installed and older copies are removed.
-- [ ] The installed artifact is `1MB-BookExport-v2.2.0-026-j25-26.4.1.jar`.
-- [ ] `/version BookExport` reports `2.2.0`; `/bookexport info` and `/bookexport version` report build `026`, exact API `26.4.1.build.91-beta`, and a clickable canonical docs link.
+- [ ] The installed artifact is `1MB-BookExport-v2.3.0-036-j25-26.4.1.jar`.
+- [ ] `/version BookExport` reports `2.3.0`; `/bookexport info` and `/bookexport version` report build `036`, exact API `26.4.1.build.91-beta`, and a clickable canonical docs link.
 - [ ] `/version` reports the selected server. Check the actual server separately from the compile target in `/bookexport info`.
 - [ ] The server runtime reports Java 25 or newer (record the exact version above) and the plugin reports Java target 25; automated startup coverage used Oracle JDK 27.0.1.1.
 - [ ] A fresh `config.yml` reports config version 3 and workflow `staged`.
@@ -91,7 +104,10 @@ force-kill a server.
 Test with an unprivileged player, narrow individual nodes, the master node, and explicit denials.
 
 - [ ] An unprivileged player can use `info` and `help` only.
-- [ ] Export and explicit staging are denied without `bookexport.export`.
+- [ ] Direct export is denied without `bookexport.export`. Explicit staging works with either `bookexport.stage` or `bookexport.export`.
+- [ ] With only `bookexport.stage`, preview a signed book, stage it and check `/bexport mine`. Confirm a direct export stays denied.
+- [ ] Grant one debug child, deny another and check both command aliases, help and completion.
+- [ ] Verify ordinary admin and legacy permissions exclude discard, prune, full refresh, replacement and the two markup exceptions.
 - [ ] A signed-title stage/export works with `bookexport.export` alone.
 - [ ] A custom title is denied without `bookexport.export.custom-title`.
 - [ ] `bookexport.export.custom-title` enables only title override behavior.
@@ -112,8 +128,8 @@ Test with an unprivileged player, narrow individual nodes, the master node, and 
 - [ ] `fail` and `unique` publication work with `bookexport.admin.publish`.
 - [ ] `replace` is denied without the independent `bookexport.admin.replace` node.
 - [ ] Reload is denied without `bookexport.admin.reload`.
-- [ ] Debug is denied without `bookexport.admin.debug`.
-- [ ] `bookexport.admin` grants every documented non-replacing capability, including review, approval, history, read-only recovery, and publication, but does not grant replacement.
+- [ ] A diagnostic is denied without its effective `bookexport.admin.debug.<section>` permission.
+- [ ] `bookexport.admin` grants the ordinary administration capabilities. Check the [independent exclusions](docs/permissions.md#master-permission-boundaries) separately.
 - [ ] Granting `bookexport.admin.replace` alone does not grant listing or publication.
 - [ ] `replace` works only when both publish and replace nodes are effective.
 - [ ] An explicit LuckPerms denial of a child node remains denied when `bookexport.admin` is granted.
@@ -124,7 +140,7 @@ Test with an unprivileged player, narrow individual nodes, the master node, and 
 
 - [ ] Empty main hand gives a clear held-book error.
 - [ ] A non-book main-hand item gives the same controlled error.
-- [ ] A valid book in the offhand only is rejected with a main-hand explanation.
+- [ ] With only an offhand book, the default command asks for a main-hand book. Explicit `preview --offhand` and `stage --offhand` use the offhand.
 - [ ] An empty book and quill reports that it has no pages.
 - [ ] A book and quill with content requires a custom title.
 - [ ] A written book with a signed title works through `/bookexport`.
@@ -324,7 +340,7 @@ Use a disposable `beta_publish.txt` draft and compare exact file bytes before/af
 - [ ] The final SHA-256 exactly matches the live published bytes and the bytes approved explicitly or implicitly.
 - [ ] The archive filename ends with the complete publication transaction UUID, and a cleanly finalized publication leaves no transaction journal behind.
 - [ ] The sidecar is not copied to the published CMI directory.
-- [ ] Publishing does not run `/cmi reload`; CMI changes only after an administrator reloads it.
+- [ ] With defaults, publication leaves the CMI reload to staff. When enabled on an isolated test server, check the separate refresh permission and confirm the viewer result.
 
 ### `fail`
 

@@ -10,6 +10,10 @@ def paperApiVersion = release.paperApiVersion
 def paperBuild = release.paperBuild
 def paperChannel = release.paperChannel
 def paperServerJarFileName = "paper-${paperTarget}-${paperBuild}.jar".toString()
+def paperFixtureNames = [
+        paperServerJarFileName,
+        "paper-${paperTarget}-${release.compatibilityPaperBuild}.jar".toString()
+] as Set
 def paperServerSha256 = release.paperServerSha256
 def buildJdkVersion = release.buildJdkVersion
 def compatibilityJdkVersion = release.compatibilityJdkVersion
@@ -120,7 +124,7 @@ tasks.register('verifyReleaseDocumentation') {
 
                     def paperJarMatcher = paperJarPattern.matcher(line)
                     while (paperJarMatcher.find()) {
-                        if (paperJarMatcher.group() != paperServerJarFileName) {
+                        if (!paperFixtureNames.contains(paperJarMatcher.group().toLowerCase(Locale.ROOT))) {
                             failures.add("${documentationFile} contains stale Paper jar ${paperJarMatcher.group()}")
                         }
                     }

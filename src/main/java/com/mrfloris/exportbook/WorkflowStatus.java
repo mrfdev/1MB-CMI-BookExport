@@ -16,6 +16,7 @@ record WorkflowStatus(
 ) {
     static WorkflowStatus inspect(BookExporter exporter) {
         ExportSettings settings = exporter.settings();
+        boolean dutch = settings.policy().dutch();
         Map<FileScope, String> directories = new EnumMap<>(FileScope.class);
         for (FileScope scope : FileScope.values()) {
             Path directory = scope.directory(settings);
@@ -23,13 +24,14 @@ record WorkflowStatus(
             try {
                 count = Integer.toString(exporter.listFiles(scope).size());
             } catch (BookExportException exception) {
-                count = "unavailable";
+                count = dutch ? "onbekend" : "unavailable";
             }
-            directories.put(scope, describe(directory, count + " .txt file(s)"));
+            directories.put(scope, describe(directory, count + (dutch ? " .txt-bestand(en)" : " .txt file(s)"), dutch));
         }
 
         PublicationRecoveryReport report = exporter.recoveryReport();
-        String transactions = describe(settings.transactionDirectory(), report.entries().size() + " journal record(s)");
+        String transactions = describe(settings.transactionDirectory(), report.entries().size()
+                + (dutch ? " logboekmelding(en)" : " journal record(s)"), dutch);
         ManifestHealth health = null;
         String error = null;
         try {
@@ -44,7 +46,9 @@ record WorkflowStatus(
         return Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) && Files.isWritable(directory);
     }
 
-    private static String describe(Path directory, String summary) {
-        return directory + " (" + (writable(directory) ? "writable" : "not writable") + ", " + summary + ')';
+    private static String describe(Path directory, String summary, boolean dutch) {
+        String mode = writable(directory) ? (dutch ? "beschrijfbaar" : "writable")
+                : (dutch ? "niet beschrijfbaar" : "not writable");
+        return directory + " (" + mode + ", " + summary + ')';
     }
 }

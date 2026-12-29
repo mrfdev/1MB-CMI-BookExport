@@ -38,8 +38,8 @@ unit tests. BookExport does not bundle a separate Adventure runtime JAR.
 
 ## CMI CustomText
 
-CMI is a file-format consumer, not an API dependency. With packaged defaults,
-BookExport publishes UTF-8 files into:
+CMI loads UTF-8 files from the configured destination. With packaged defaults
+BookExport publishes into the following directory.
 
 ```text
 plugins/CMI/CustomText/
@@ -47,8 +47,19 @@ plugins/CMI/CustomText/
 
 The `cmi` renderer writes `<AutoPage>` as a controlled first line, converts colors
 to CMI's `{#RRGGBB}` form, converts supported decorations and resets to ampersand
-codes, and inserts `<NextPage>` only between Minecraft pages. BookExport never
-executes a CMI command and never invokes a CMI API.
+codes, and inserts `<NextPage>` between Minecraft pages. There is no CMI API
+dependency. The optional [page settings](configuration.md#optional-cmi-and-page-settings)
+can add a label immediately after each boundary. In the [CustomText grammar](https://www.zrips.net/cmi/custom-text/),
+the first line holds directives. The following two-page fixture was tested with
+a viewer placeholder.
+
+```text
+<AutoPage>
+{#12ABEF}First 雪 ＜Hidden＞
+<NextPage>
+<pageLabel:Page 2 of 2>
+PageTwo %cmi_user_display_name%
+```
 
 BookExport also retains a zero-content `.bookexport-publication.lock` sentinel in
 this directory. It is not a `.txt` CustomText entry. BookExport takes a non-blocking
@@ -59,13 +70,30 @@ operating-system file locks can be advisory. This defense-in-depth lock does not
 sharing workflow roots between Paper installations supported; their recovery journals
 would remain separate.
 
-After publishing or directly exporting a new file, an administrator must reload CMI
-and then test the entry:
+### CMI refresh
+
+By default, an administrator checks the successful publication or direct export
+and runs the following commands. Verify the page and placeholders as the target viewer.
 
 ```text
 /cmi reload
 /cmi ctext <name> <player>
 ```
+
+The optional `cmi-refresh: true` setting requires `bookexport.admin.refresh` in
+addition to the publication grants. After a completed reviewed publication in
+CMI mode with CMI enabled, BookExport requests the fixed console command
+`cmi:cmi reload`. It never substitutes user-controlled values. This is a **full
+CMI reload**. No CustomText-only reload target was identified in the tested CMI
+9.8.12.3 dispatcher or documented workflow. Recheck that scope before enabling
+the option with another CMI version.
+
+A successful command dispatch only confirms the request. The local integration
+test independently checked CMI's reload message, page two and the viewer's
+resolved name on both Paper builds. If refresh fails, verify the existing file
+and refresh CMI manually. Do not republish to trigger a reload. Leave this
+setting off for a custom destination or for a busy server. Direct exports,
+staging and incomplete publications never request a refresh.
 
 Crash-journal scanning and `/bookexport admin recovery list|show` never invoke CMI,
 run a command, or reload a plugin. If a transaction stopped after its live move,
@@ -79,9 +107,7 @@ there is no CMI viewer for those files. Successful publication and direct export
 show the `/cmi reload` hint only when CMI is enabled and the operation finished without pending archive, manifest or journal work. `/bookexport debug cmi` reports
 the installed versions of CMI, CMILib, and PlaceholderAPI.
 
-CMI directives, action tags, and placeholder-looking text in an authored book are
-preserved intentionally and can become active when CMI displays the published file.
-Staging and checksums provide a review boundary; they do not sanitize author content.
+The default profile preserves CMI directives, action tags and placeholder-looking text. These can become active when CMI displays the file. Restrict markup submissions, enable angle-bracket escaping where appropriate and inspect the actual text before approval.
 Grant export and publication permissions only to trusted users.
 
 CMI format reference: [CMI CustomText](https://www.zrips.net/cmi/custom-text/).
@@ -126,9 +152,9 @@ BookExport has no economy, chat, or permissions integration through Vault. It do
 not require Vault and does not use the Vault API. A server may install Vault for CMI
 or other plugins, but that is unrelated to BookExport.
 
-## Output profiles are not runtime integrations
+## Other renderers
 
-The `legacy`, `vanilla`, `strip`, and `mini` color modes transform serialized text;
-they do not hook another plugin. In particular, `mini` writes supported
-MiniMessage-like tags but BookExport does not install or invoke a MiniMessage
-renderer. The eventual consumer must understand the selected output syntax.
+`mini` uses Adventure to serialize signed visual styles. `plain` and `markdown`
+are intended for document workflows. All profiles write UTF-8 text. The optional
+private JSON captures component data, including interactions. See
+[component storage](operations.md#private-components) for its lifecycle.

@@ -18,11 +18,20 @@ exist.
 | `strict-approval` | `false` | Require an explicit approval of the current staged bytes, including legacy drafts. |
 | `strict-commands` | `false` | Reject unknown top-level words instead of using them as legacy export titles. |
 | `cooldown-seconds` | `0` | Minimum time between successful saves by the same server UUID. |
-| `max-export-bytes` | `0` | Maximum UTF-8 bytes for one rendered file, restored copy or staged publication. |
-| `max-files` | `0` | Maximum combined regular text file count across staging, published, archive and backup directories. |
-| `max-storage-bytes` | `0` | Maximum combined text file bytes across those four directories. |
-| `language` | `en` | Select English (`en`) or Dutch (`nl`) for author-facing labels. |
+| `max-export-bytes` | `0` | Maximum combined UTF-8 bytes per submission, including the optional JSON. Also applies to restored text and staged publication. |
+| `max-files` | `0` | Maximum combined active text and component file count across staging, published, archive and backup directories. |
+| `max-storage-bytes` | `0` | Maximum combined active text and component bytes across those four directories. |
+| `language` | `en` | Select English (`en`) or Dutch (`nl`) for author labels, staff diagnostics and command errors. |
 | `messages` | No overrides | Replace selected labels with plain text. |
+| `restrict-markup` | `false` | Require independent author grants for possible CMI tags and placeholder syntax. |
+| `escape-cmi-tags` | `false` | In CMI mode replace literal angle brackets in pages and metadata with `＜` and `＞`. Generated controls remain functional. |
+| `cmi-directives` | Unset | Optional list of distinct first-line directives. Overrides `cmi-document-header`. |
+| `cmi-page-label` | Empty | Add a label on the line after each generated page break. |
+| `trim-trailing-page-lines` | `false` | Remove trailing CR and LF characters from each rendered page before adding the output newline. |
+| `empty-page-text` | Empty | Fill empty pages without changing their order or page count. |
+| `component-sidecar` | `false` | Store sensitive source components privately for new staged books and revisions. |
+| `retention-days` | `0` | Zero disables pruning. 1–36500 sets the minimum publication age in days for an explicit prune. |
+| `cmi-refresh` | `false` | Permit an authorized publisher to request a full CMI reload on completed CMI publication. |
 | `staging-directory` | `staging` | Directory for staged `.txt` drafts and their manifest sidecars. |
 | `archive-directory` | `archive` | Directory for timestamped copies of successfully published drafts and finalized manifest history. |
 | `backup-directory` | `backups` | Directory for timestamped copies made before a `replace` publication. |
@@ -36,7 +45,7 @@ exist.
 | `pagination-on-first-page` | `false` | Also insert `pagination-markup` before page 1. Keep this `false` for normal CMI output; enable it only when the configured markup is a visible page heading rather than CMI's separator. |
 | `cmi-document-header` | `<AutoPage>` | Controlled first line emitted only in `cmi` color mode. A blank value in `cmi` mode is replaced with `<AutoPage>` and logged as a warning. |
 | `book-meta` | `false` | Add title, author, exporting player, ISO local export time, page count, and UTF-16 unit count before the book pages. |
-| `color-code-handling` | `cmi` | `vanilla`, `legacy`, `strip`, `cmi`, or `mini`. An unknown value falls back to `cmi` with a warning. |
+| `color-code-handling` | `cmi` | `vanilla`, `legacy`, `strip`, `cmi`, `mini`, `plain` or `markdown`. An unknown value falls back to `cmi` with a warning. |
 | `list-page-size` | `10` | Number of entries per file list, inbox, personal draft, publication history or recovery page. Values are clamped to `1`–`50` with a warning. |
 | `debug-logging` | `false` | Add content-free stage/direct-export statistics such as filename, actor, counts, and manifest ID. Review and publication audit metadata is logged independently. BookExport never logs book pages. |
 
@@ -76,8 +85,10 @@ restore saves. Preview and publication have no cooldown. Restarting or
 successfully reloading BookExport clears the in-memory cooldowns.
 
 The shared limits count regular `.txt` files directly inside the four workflow
-directories, including existing CMI texts and superseded drafts. They exclude
-metadata, journals and locks. A staged publication needs room for one more
+directories, including existing CMI texts and superseded drafts. Each private
+`.bookexport-components-<id>.json` in staging also counts as one file and
+contributes its bytes. Limits exclude nested retained directories, manifests,
+revision links, journals and locks. A staged publication needs room for one more
 text file and its bytes after archiving and staged cleanup. The individual
 byte limit also applies to a staged file edited outside the game. Allow extra
 disk space for temporary copies, backups and interrupted operations. Hitting
@@ -99,7 +110,9 @@ Accepted labels are `staged`, `waiting`, `copy`, `details`, `mine`, `revise`,
 `empty`, `preview`, `stage`, `title`, `signed`, `pages`, `bytes`, `direct`,
 `review`, `approved`, `changes`, `changed` and `superseded`. Each override must
 be a nonblank string of up to 160 UTF-16 units without control characters.
-These labels use literal text. Commands and staff diagnostics stay in English.
+These labels use literal text. Dutch also covers status and diagnostic headings,
+permission refusals, syntax hints and review errors. Commands, filenames and
+identifiers stay unchanged. Technical details can fall back to English.
 
 ### Publication collision modes
 
@@ -145,7 +158,28 @@ removed. Unsafe edge punctuation and Windows device names are handled before
 | `legacy` | Convert valid section-sign colors and decorations to ampersand codes |
 | `strip` | Remove valid colors, decorations, and resets while preserving malformed literal sequences |
 | `cmi` | Convert colors to `{#RRGGBB}`, decorations and resets to ampersand codes, and emit `cmi-document-header` first |
-| `mini` | Convert supported colors and decorations to MiniMessage-like tags; BookExport does not render those tags itself |
+| `mini` | Serialize signed colors and decorations from Adventure. Encode literal player tags as text. Click, insertion and hover actions are omitted. |
+| `plain` | Use Adventure plain text for signed pages and strip valid formatting codes. |
+| `markdown` | Escape literal Markdown punctuation and retain signed bold, italic and strikethrough. Files keep the `.txt` extension. |
+
+For `plain` and `markdown`, the default `<NextPage>` marker becomes a blank line. A custom pagination template still works. Choose a private published directory when exporting documents outside CMI.
+
+### Optional CMI and page settings
+
+```yaml
+cmi-directives: [AutoPage, Hidden, ReqPermission]
+cmi-page-label: "Page %pageNumber% of %pages%"
+empty-page-text: "Blank page"
+trim-trailing-page-lines: true
+escape-cmi-tags: true
+restrict-markup: true
+```
+
+The directive list accepts `AutoPage`, `AutoAlias`, `Hidden` and `ReqPermission` with exact spelling, once each. Verify aliases and permissions in CMI before enabling them. Page labels require CMI mode, `<AutoPage>` in the header, pagination enabled, `<NextPage>` between pages and `pagination-on-first-page: false`. Labels and empty-page text allow up to 80 UTF-16 units of letters, marks, digits, spaces and simple punctuation. Only labels accept `%pageNumber%` and `%pages%`.
+
+With restricted markup, a less-than sign or `img:` requires `bookexport.export.cmi-markup`. A percent sign or opening square bracket requires `bookexport.export.placeholder-markup`. These checks cover source pages and any enabled title and author metadata before rendering. Literal punctuation can trigger them. The escape setting only changes angle brackets in CMI output. It does not neutralize placeholders, filenames or edits made by hand. Continue reviewing staged text privately.
+
+See the [reviewed sample](../examples/reviewed.yml), [retention procedure](operations.md#retention-procedure) and [CMI refresh rules](integrations.md#cmi-refresh).
 
 With the packaged CMI settings, `<AutoPage>` is the first line and `<NextPage>` is
 written only between Minecraft pages. BookExport does not reflow or truncate page
@@ -203,8 +237,7 @@ An unknown `color-code-handling` value instead warns and falls back to `cmi`.
 
 This command reloads only BookExport's `config.yml`. It does not reload Paper,
 `plugin.yml`, permissions, CMI, or existing files. Use a clean Paper restart for a
-JAR update. After publishing new CMI CustomText content, run `/cmi reload`
-separately.
+JAR update. The default CMI refresh policy is manual. Check the [refresh rules](integrations.md#cmi-refresh) before reloading CMI.
 
 ## Migrating a version 2 configuration
 
@@ -273,11 +306,12 @@ successor. They preserve previous and next IDs, timestamps and size changes
 without page content. The old draft and review remain intact. Removing a link
 can break revision history and the block on publishing a superseded draft.
 
-BookExport has no database and no retention-period, maximum-history, or automatic
-cleanup setting. Drafts remain until published or removed deliberately. Successful
-publications retain an archive and finalized history sidecar. Replacement backups
-remain until an administrator removes them. Pending publication checkpoints remain
-in staging when archival or finalization cannot safely complete.
+BookExport uses files and has no automatic cleanup. Active drafts and finalized
+publications remain available until deliberately moved. An optional private
+component copy stays in staging even after publication. Pending checkpoints and
+linked revisions are protected. Back up hidden files and retained directories.
+Follow the [retention procedure](operations.md#retention-procedure) before
+discarding a native draft or pruning a finalized publication bundle.
 
 Before a reviewed staged publication can mutate a backup or live file, BookExport
 atomically stores a content-free transaction record. It contains IDs, state and
@@ -295,4 +329,4 @@ and confirming no publication is active. Keep an archived `.txt` and its matchin
 manifest sidecar together; deleting one makes the content or audit history incomplete.
 Do not delete an active or archive-pending manifest or a residual transaction merely
 to bypass an integrity failure. Recovery list/show commands do not mutate files,
-and there is no in-game prune, retry, repair, rollback, or cleanup command.
+and there is no in-game journal retry, repair, rollback or cleanup command.

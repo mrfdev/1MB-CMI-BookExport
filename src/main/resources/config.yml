@@ -58,8 +58,21 @@ book-meta: false
 # legacy:  convert section signs to ampersands
 # strip:   remove valid Minecraft formatting codes
 # cmi:     convert colors to {#RRGGBB} and decorations to & codes
-# mini:    convert colors and decorations to MiniMessage tags
+# mini:    serialize signed visual styles as MiniMessage without click or hover actions
+# plain:   plain Adventure text without CMI page controls
+# markdown: escaped Markdown with bold, italic and strikethrough, still in .txt files
 color-code-handling: cmi
+
+# Optional formatting. Keep the existing header or uncomment a validated directive list.
+# cmi-directives: [AutoPage, Hidden, ReqPermission]
+# cmi-page-label: "Page %pageNumber% of %pages%"
+empty-page-text: ""
+trim-trailing-page-lines: false
+escape-cmi-tags: false
+
+# Private source copies can contain sensitive text, hover data and commands.
+# Applies only when staging. Keep the staging folder private and outside CMI.
+component-sidecar: false
 
 # Number of filenames per /bookexport list page (1-50).
 list-page-size: 10
@@ -72,13 +85,24 @@ strict-approval: false
 # Reject unknown commands. Set true to prevent mistyped commands becoming legacy titles.
 strict-commands: false
 
+# Require separate author permissions for angle tags/images and placeholders.
+restrict-markup: false
+
+# No automatic cleanup. Positive days allow explicit preview and confirmation for
+# one publication bundle at a time. Quarantine preserves files and consumes disk.
+retention-days: 0
+
+# A FULL CMI reload request after completed reviewed publication only.
+# Requires a separate bookexport.admin.refresh grant. Never used during recovery.
+cmi-refresh: false
+
 # Zero disables each limit. Cooldown is in seconds per server UUID.
 cooldown-seconds: 0
 max-export-bytes: 0
 max-files: 0
 max-storage-bytes: 0
 
-# Author-facing text. Choose en or nl. Override individual labels as plain text.
+# Author labels, diagnostic headings and common errors. Choose en or nl. Override individual labels as plain text.
 language: en
 # messages:
 #   staged: "Staged draft"

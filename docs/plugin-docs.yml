@@ -8,9 +8,9 @@ player_guide: player-guide.md
 technical_readme: ../README.md
 java_target: "25"
 paper_target: "26.4.1"
-version: "2.2.0"
-build: "026"
-artifact: "1MB-BookExport-v2.2.0-026-j25-26.4.1.jar"
+version: "2.3.0"
+build: "036"
+artifact: "1MB-BookExport-v2.3.0-036-j25-26.4.1.jar"
 paper_api: "26.4.1.build.91-beta"
 paper_build: "91"
 paper_channel: "BETA"

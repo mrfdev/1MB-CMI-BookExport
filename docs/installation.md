@@ -1,6 +1,6 @@
 # Installing and Updating BookExport
 
-BookExport 2.2.0 build 026 targets Paper 26.4.1 and Java 25 bytecode. Older Paper,
+BookExport 2.3.0 build 036 targets Paper 26.4.1 and Java 25 bytecode. Older Paper,
 Minecraft, and Spigot releases, plus Java runtimes below 25, are intentionally
 unsupported.
 
@@ -21,8 +21,8 @@ relationship.
 
 ## Verify the release or build a new candidate
 
-The tested release is `build/libs/1MB-BookExport-v2.2.0-026-j25-26.4.1.jar`. Its SHA-256 is
-`342bc5075ff65224d0f7a584dd6adb9f168e7a227a38c81fc96747a847238831`.
+The tested release is `build/libs/1MB-BookExport-v2.3.0-036-j25-26.4.1.jar`. Its SHA-256 is
+`8eba1157b0dc8693c23c8dfca592ca1890031e92a075def05ef3732ef4ed76d5`.
 With all three retained JARs and `SHA256SUMS` in `build/libs/`, run the following from the project root.
 
 ```bash
@@ -42,14 +42,16 @@ Gradle 9.9.4 reserves the next unused number in `gradle/build-number.txt` before
 
 On macOS the wrapper resolves `/usr/libexec/java_home -F -v 25` and `/usr/libexec/java_home -F -v 27` each time. Use `BOOKEXPORT_BUILD_JAVA_HOME` and `BOOKEXPORT_TEST_JAVA_HOME` to select other installed Oracle patches or to build elsewhere. On Windows set both and use `gradlew.bat`. Gradle and the main and test compilers use Oracle JDK 25 with Java 25 bytecode. The JUnit worker and local Paper runs use Oracle JDK 27. JDK downloads are disabled. Keep dependency verification strict. Add `--offline` when the wrapper and all pinned dependencies are cached.
 
-Before smoke tests, set `BOOKEXPORT_PAPER_90_JAR` and `BOOKEXPORT_PAPER_91_JAR` to the two local server files. Use `./gradlew verifyPaperFixtures --offline`. Exercise the same plugin SHA-256 on both, in separate loopback-only roots with fresh disposable data. See the [release record](verification/build-026.md).
+Before smoke tests, set `BOOKEXPORT_PAPER_90_JAR` and `BOOKEXPORT_PAPER_91_JAR` to the two local server files. Use `./gradlew verifyPaperFixtures --offline`. Exercise the same plugin SHA-256 on both, in separate loopback-only roots with fresh disposable data. See the [release record](verification/build-036.md).
 
 On compatibility build 90, BookExport still reports build 91 as its compile target. Confirm the running Paper build from the startup log and the `Server` line in `/bookexport info`. Use the same main JAR on both servers.
+
+Use the [local verification workflow](local-testing.md) to check a candidate without copying any private server state. Keep the staging JSON and retained directories in the recovery backup, including files whose names begin with a dot.
 
 ## Clean installation
 
 1. After deployment authorization, stop Paper cleanly and suspend other writers. Back up the entire existing CMI CustomText directory and any configured publication path, even if BookExport has never been installed. Record which files and directories were absent.
-2. Copy `1MB-BookExport-v2.2.0-026-j25-26.4.1.jar` into the server's `plugins/`
+2. Copy `1MB-BookExport-v2.3.0-036-j25-26.4.1.jar` into the server's `plugins/`
    directory.
 3. Confirm there is no second or older BookExport JAR in `plugins/`. Paper must
    discover exactly one copy.
@@ -71,7 +73,7 @@ than running with partially validated storage.
 2. Back up the existing BookExport JAR, `plugins/BookExport/config.yml`, staging,
    archive, backup, transaction, and configured published directories as one
    recovery set.
-3. Remove the old BookExport JAR from `plugins/` and install the build 026 main JAR.
+3. Remove the old BookExport JAR from `plugins/` and install the build 036 main JAR.
    Do not install both versions together.
 4. Keep the existing `config.yml`; do not overwrite it blindly with the packaged
    file. Compare settings and migrate deliberately when needed.
@@ -110,13 +112,13 @@ See [Permissions](permissions.md) for every node and default.
 
 Run these after a clean install or update:
 
-1. Confirm the startup log contains an enabled line for BookExport `2.2.0`, build
-   `026`, artifact `1MB-BookExport-v2.2.0-026-j25-26.4.1.jar`, Java target `25`,
+1. Confirm the startup log contains an enabled line for BookExport `2.3.0`, build
+   `036`, artifact `1MB-BookExport-v2.3.0-036-j25-26.4.1.jar`, Java target `25`,
    Paper `26.4.1` beta build `91`, API `26.4.1.build.91-beta`, and the intended
    workflow and paths.
-2. Confirm `/version BookExport` reports version `2.2.0`.
+2. Confirm `/version BookExport` reports version `2.3.0`.
 3. Run `/bookexport info` and `/bookexport version`; confirm both report build
-   `026`, Paper `26.4.1` beta build `91`, exact compile API
+   `036`, Paper `26.4.1` beta build `91`, exact compile API
    `26.4.1.build.91-beta`, Java target `25`, and the clickable canonical
    documentation URL:
    `https://docs.1moreblock.com/custom-server-plugins/bookexport/`.
@@ -145,8 +147,8 @@ the console when the sender has the required permission.
 
 ## After publication
 
-BookExport writes the file but deliberately does not reload CMI. For a CMI-backed
-installation, review the published file and then run:
+The default [CMI refresh policy](integrations.md#cmi-refresh) is manual. For a
+CMI-backed installation, review the published file and check it as a viewer.
 
 ```text
 /cmi reload

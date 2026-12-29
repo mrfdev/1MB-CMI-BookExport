@@ -4,7 +4,7 @@ This document separates completed 2.0 modernization work from proposed follow-up
 
 ## Authoring and review improvements
 
-See the [delivery checklist](TODO.md) and [command reference](docs/commands.md) for staging-only author access, personal drafts, revision lineage, the staff inbox, version-aware confirmations, console UUIDs, publication preview and verified restores. The original beta priorities are retained below.
+See the [delivery checklist](TODO.md) and [command reference](docs/commands.md) for staging-only author access, personal drafts, revision lineage, the staff inbox, version-aware confirmations, console UUIDs, publication preview and verified restores. The beta priorities below distinguish local checks from approvals and client observations still required.
 
 ## Completed for the 2.0.3 compatibility cycle <!-- release-metadata-history -->
 
@@ -80,33 +80,33 @@ See the [delivery checklist](TODO.md) and [command reference](docs/commands.md) 
 
 ## Current verification
 
-Current BookExport 2.2.0 verification uses build 026, Paper API `26.4.1.build.91-beta`,
+Current BookExport 2.3.0 verification uses build 036, Paper API `26.4.1.build.91-beta`,
 Oracle JDK 25.0.5.1 for compilation and Oracle JDK 27.0.1.1 for automated tests
-and smoke validation. Main JAR SHA-256: `342bc5075ff65224d0f7a584dd6adb9f168e7a227a38c81fc96747a847238831`.
-See [build verification](docs/verification/build-026.md).
+and smoke validation. Main JAR SHA-256: `8eba1157b0dc8693c23c8dfca592ca1890031e92a075def05ef3732ef4ed76d5`.
+See [build verification](docs/verification/build-036.md).
 
 ## Beta priorities
 
 ### P0: validate before production use
 
 - [ ] Complete every item in `checklist-bookexport.md` with at least one OP and one restricted tester.
-- [ ] Prepare repeatable fixture books: one-page, three-page, Unicode, formatted, placeholder, malformed-color, empty-page, and near-limit books.
-- [ ] Decide how player-authored CMI markup should be governed. Current behavior intentionally preserves it and therefore requires trusted export permissions.
-- [ ] Validate the production policy for existing CMI text: default `fail`, deliberate `unique`, or separately authorized backed-up `replace`.
+- [x] Provide [ten repeatable book fixtures](docs/local-testing.md#synthetic-books) and test them on both Paper builds.
+- [x] Recommend separate markup grants, literal tag escaping and explicit review in the [local profile](examples/reviewed.yml).
+- [x] Choose `fail` as the default. Verify deliberate `unique` and permission-gated, backed-up `replace` on local CMI copies. Rollout remains separate.
 - [x] Smoke-test CMI 9.8.8.5 and CMILib 1.5.9.9 startup stability on Paper 26.2 stable build 84 under Java 25.0.4 and 26.0.2; in-game behavior remains covered by the beta checklist. <!-- release-metadata-history -->
 - [x] Reverify CMI 9.8.9.9 and CMILib 1.5.9.9 with build 020 on Oracle Java 25.0.4.1 and 26.0.2.1, including publication, backup, restart, and shutdown checks; player/client behavior remains covered by the beta checklist. <!-- release-metadata-history -->
 
 ### P1: publishing workflow follow-ups
 
-- [ ] Optionally run a narrowly configured CMI refresh command after publish; keep it disabled by default.
+- [x] Optionally run a narrowly configured CMI refresh command after publish; keep it disabled by default.
 - [x] Add a durable transaction journal and read-only startup recovery report for a process or host crash between backup, publication, manifest update, archive, staged cleanup, and finalization steps.
 - [x] Add a non-blocking cooperative cross-process lock for direct and reviewed publication, while retaining the explicit single-owner policy for separate Paper installations and external tools that do not honor advisory locks.
 - [x] Add a content-aware review report that flags CMI directives, interactive tags, and placeholder tokens without logging raw page content.
 - [x] Consider an opt-in strict policy that requires explicit approval for every managed and legacy draft; keep the current non-blocking compatibility policy until deliberately configured.
-- [ ] Add `/bookexport admin discard <staged-file>` with a separate permission and confirmation-oriented UI.
+- [x] Add `/bookexport admin discard <staged-file>` with a separate permission and confirmation-oriented UI.
 - [x] Add safe restore commands for selected archives or backups; require the same independent replacement permission and create another backup.
-- [ ] Add configurable retention and explicit prune commands for archives/backups; never prune silently by default.
-- [ ] Add configurable retention and explicit prune commands for completed manifest history; never prune review records silently by default.
+- [x] Add configurable retention and explicit prune commands for archives/backups; never prune silently by default.
+- [x] Add configurable retention and explicit prune commands for completed manifest history; never prune review records silently by default.
 
 ### P1: resource and abuse controls
 
@@ -118,34 +118,34 @@ See [build verification](docs/verification/build-026.md).
 ### P1: command and permission flexibility
 
 - [x] Add English and Dutch author labels with configurable overrides.
-- [ ] Extend translation coverage to staff diagnostics and all command errors.
+- [x] Extend Dutch staff diagnostics, command validation, review and recovery errors. Preserve identifiers and use an English fallback for technical details.
 - [x] Add `/bookexport help <command>` detail pages.
 - [x] Add `/bookexport admin validate` to validate configuration and destination without applying changes.
-- [ ] Add optional player, time, and outcome filters to the existing manifest-history command.
-- [ ] Consider separate runtime, held-book, CMI, and preview debug permission nodes.
+- [x] Add optional player, time, and outcome filters to the existing manifest-history command.
+- [x] Check runtime, held-book, CMI, workflow and preview debug permissions independently.
 - [x] Add a strict/deprecation mode that rejects unknown subcommands instead of treating every unknown word as a legacy title.
-- [ ] Consider an explicit `bookexport.export.cmi-markup` permission. Without it, reserved CMI directives could be escaped or rejected.
-- [ ] Consider `bookexport.export.placeholder-markup` separately if untrusted authors are ever supported.
+- [x] Gate author tags and images with `bookexport.export.cmi-markup` when restrictions are enabled.
+- [x] Gate placeholder syntax separately with `bookexport.export.placeholder-markup`.
 
 ## Fidelity improvements
 
-- [ ] Add an optional JSON sidecar that preserves full Adventure components, including click and hover events.
-- [ ] Add a Markdown renderer.
-- [ ] Make the MiniMessage renderer component-aware rather than converting legacy codes after serialization.
-- [ ] Add a strict plain-text renderer using Adventure's plain serializer.
-- [ ] Investigate Paper's experimental written-book data components for raw versus filtered page variants.
-- [ ] Add configurable treatment for empty pages and trailing blank lines.
-- [ ] Add a configurable escape strategy for literal CMI reserved lines such as `<NextPage>`.
-- [ ] Consider offhand selection only as an explicit command option; keep main hand as the unambiguous default.
+- [x] Add an optional JSON sidecar that preserves full Adventure components, including click and hover events.
+- [x] Add a Markdown renderer.
+- [x] Make the MiniMessage renderer component-aware rather than converting legacy codes after serialization.
+- [x] Add a strict plain-text renderer using Adventure's plain serializer.
+- [x] Review experimental raw and filtered alternatives on both API builds. Keep the stable component path and [document the privacy limit](docs/operations.md#private-components).
+- [x] Add configurable treatment for empty pages and trailing blank lines.
+- [x] Add a configurable escape strategy for literal CMI reserved lines such as `<NextPage>`.
+- [x] Consider offhand selection only as an explicit command option; keep main hand as the unambiguous default.
 
 ## CMI-specific improvements
 
-- [ ] Support controlled first-line directives such as `<AutoAlias>`, `<Hidden>`, and `<ReqPermission>` through validated configuration.
-- [ ] Support safe page labels after generated page breaks.
-- [ ] Detect duplicate CMI names before export and explain that CMI keys names case-insensitively.
+- [x] Support controlled first-line directives such as `<AutoAlias>`, `<Hidden>`, and `<ReqPermission>` through validated configuration.
+- [x] Support safe page labels after generated page breaks.
+- [x] Warn of matching published names in author preview only for senders allowed to list those names.
 - [x] Provide a CMI preview that flags reserved directives and interactive tags without displaying sensitive page content in console logs.
-- [ ] Add an integration test fixture based on the official CMI CustomText grammar.
-- [ ] Document and test whether CMI reload can be narrowed to CustomText rather than a full plugin reload in future CMI versions.
+- [x] Add an integration test fixture based on the official CMI CustomText grammar.
+- [x] Document the [full CMI refresh](docs/integrations.md#cmi-refresh) available on the tested version. Verify page two and its viewer placeholder independently. Recheck scope on CMI updates.
 
 ## Permission review
 
@@ -171,7 +171,9 @@ The current model deliberately keeps publishing power trusted by default.
 | Runtime/book diagnostics | `bookexport.admin.debug` | Keep trusted; content is intentionally omitted |
 | Publish staged CMI text | `bookexport.admin.publish` | Included by `bookexport.admin`; permits `fail` and `unique`, not replacement by itself |
 | Replace existing file | `bookexport.admin.replace` | Independent, default false, and deliberately excluded from current and legacy master nodes |
-| Author active CMI markup | Included in export trust | Consider a separate node if non-staff authors are allowed |
+| Author CMI tags or placeholders | `bookexport.export.cmi-markup` and `bookexport.export.placeholder-markup` | Checked separately with `restrict-markup` enabled |
+| Retain a draft or finalized history bundle | `bookexport.admin.discard` or `bookexport.admin.prune` | Independent grants with two-minute confirmations |
+| Request a full CMI refresh | `bookexport.admin.refresh` | Separate grant and configuration switch required |
 
 Avoid manual checks such as `childPermission || masterPermission`. Bukkit/LuckPerms child inheritance must remain authoritative so an explicit child denial works.
 
@@ -181,13 +183,19 @@ Avoid manual checks such as `childPermission || masterPermission`. Bukkit/LuckPe
 - [x] Exact planned-path and independently durable backup/live/archive/staged-removal tests for every collision mode, including claimed-target and checksum-race failures.
 - [x] Unit-test every filename placeholder.
 - [x] Decouple configuration parsing enough to unit-test path containment/overlap, invalid values, reload rollback, and version 2 direct compatibility without a live Bukkit server.
-- [ ] Add proxy-sender tests for permission-filtered help, scoped tab completion, review/approval/history separation, staged-filename privacy, replacement separation, and explicit child denials.
-- [x] Unit-test the five output profiles with nested colors and resets.
+- [x] Add proxy-sender tests for permission-filtered help, scoped tab completion, review/approval/history separation, staged-filename privacy, replacement separation, and explicit child denials.
+- [x] Unit-test all seven output profiles with nested colors and resets.
 - [x] Unit-test blank, one-page, 100-page, and writable pages containing 1,024 UTF-16 code units.
-- [ ] Package a redistributable Paper test harness using synthetic fixtures. The isolated local harness stays private.
-- [ ] Add a CI workflow that runs `./gradlew clean build --warning-mode all` with Oracle JDK 25 for compilation and Oracle JDK 27 for tests.
+- [x] Package a redistributable Paper test harness using synthetic fixtures. The isolated local harness stays private.
+- [x] Add the manual [trusted runner workflow](.github/workflows/bookexport.yml) for the canonical clean build and Oracle JDK 25/27. Verify its commands locally.
 - [x] Verify class major version 69 and expanded `plugin.yml` as build assertions.
-- [ ] Start an isolated Paper process in CI only if CMI licensing and test artifacts can be handled without redistribution.
+- [x] Add two isolated, plugin-only Paper tests to the manual CI entry point with private server inputs and no redistribution. Run both locally.
+
+## Remaining external checks
+
+- [ ] Verify remaining English technical fallbacks with a Dutch-speaking reviewer and test graphical assistive output.
+- [ ] Approve the proposed limits, markup permissions and retention terms for any production use. The example is private and local.
+- [ ] Validate a manual dispatch on a trusted isolated runner when one is separately provisioned. The local script does not require GitHub access.
 
 ## Deliberately out of scope for now
 

@@ -7,7 +7,13 @@ import java.util.Map;
 
 /** Optional, backwards-compatible version 3 controls. All text is literal, never executable markup. */
 record WorkflowPolicy(boolean strictApproval, boolean strictCommands, int cooldownSeconds, int maxExportBytes,
-                      int maxFiles, int maxStorageBytes, Map<String, String> messages) {
+                      int maxFiles, int maxStorageBytes, Map<String, String> messages, OutputPolicy output, boolean dutch) {
+    WorkflowPolicy(boolean strictApproval, boolean strictCommands, int cooldownSeconds, int maxExportBytes,
+                   int maxFiles, int maxStorageBytes, Map<String, String> messages) {
+        this(strictApproval, strictCommands, cooldownSeconds, maxExportBytes, maxFiles,
+                maxStorageBytes, messages, OutputPolicy.DEFAULT, false);
+    }
+
     private static final Map<String, String> ENGLISH = Map.ofEntries(
             Map.entry("staged", "Staged draft"), Map.entry("waiting", "Awaiting staff review"),
             Map.entry("copy", "Copy filename"), Map.entry("details", "Details"),
@@ -38,6 +44,14 @@ record WorkflowPolicy(boolean strictApproval, boolean strictCommands, int cooldo
         messages = Map.copyOf(messages);
     }
 
+    String translate(String label) {
+        return dutch ? Dutch.label(label) : label;
+    }
+
+    String error(String message) {
+        return dutch ? Dutch.error(message) : message;
+    }
+
     String text(String key) {
         return messages.getOrDefault(key, ENGLISH.get(key));
     }
@@ -65,17 +79,17 @@ record WorkflowPolicy(boolean strictApproval, boolean strictCommands, int cooldo
         }
         return new WorkflowPolicy(flag(config, "strict-approval"), flag(config, "strict-commands"),
                 limit(config, "cooldown-seconds"), limit(config, "max-export-bytes"),
-                limit(config, "max-files"), limit(config, "max-storage-bytes"), labels);
+                limit(config, "max-files"), limit(config, "max-storage-bytes"), labels, OutputPolicy.read(config), language.equals("nl"));
     }
 
-    private static boolean flag(ConfigurationSection config, String key) {
+    static boolean flag(ConfigurationSection config, String key) {
         if (config.contains(key) && !config.isBoolean(key)) {
             throw new IllegalArgumentException(key + " must be true or false.");
         }
         return config.getBoolean(key, false);
     }
 
-    private static int limit(ConfigurationSection config, String key) {
+    static int limit(ConfigurationSection config, String key) {
         if (config.contains(key) && (!config.isInt(key) || config.getInt(key) < 0)) {
             throw new IllegalArgumentException(key + " must be a nonnegative integer.");
         }

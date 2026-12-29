@@ -38,12 +38,18 @@ final class BookExporter {
     private final DraftManifestStore manifestStore;
     private final PublicationCoordinator publicationCoordinator;
     private final ExportLimits limits;
+    private final Retention retention;
+
+    Retention retention() {
+        return retention;
+    }
 
     BookExporter(ExportSettings settings, Logger logger, Clock clock) {
         this.settings = settings;
         this.logger = logger;
         this.clock = clock;
         this.limits = new ExportLimits(settings, clock);
+        this.retention = new Retention(this, clock);
         this.manifestStore = new DraftManifestStore(clock);
         PublicationTransactionStore transactionStore = new PublicationTransactionStore(
                 settings.transactionDirectory(),
@@ -117,11 +123,13 @@ final class BookExporter {
             throw new BookExportException("A verified player UUID is required to export a held book.");
         }
         FileScope scope = settings.exportScope(forceStage);
+        byte[] components = scope == FileScope.STAGED && settings.policy().output().componentSidecar()
+                ? BookComponents.encode(preview.book()) : null;
         Path path;
         DraftManifest manifest = null;
         try {
             PublicationWriteLock.Operation<Path> writeOperation = () -> {
-                enforceLimits(player.uuid(), preview.utf8Bytes());
+                limits.check(player.uuid(), preview.utf8Bytes(), components == null ? 0 : components.length);
                 return BookFileStore.writeUnique(
                         settings.exportDestination(forceStage),
                         preview.filenameBase(),
@@ -139,6 +147,7 @@ final class BookExporter {
                     : writeOperation.run();
             if (scope == FileScope.STAGED) {
                 boolean linked = false;
+                Path componentPath = null;
                 try {
                     DraftManifestStore writer = manifestStore;
                     if (revision != null) {
@@ -153,6 +162,13 @@ final class BookExporter {
                         linked = true;
                         writer = new DraftManifestStore(clock, revision::current, new DraftManifestCodec());
                     }
+                    if (components != null) {
+                        UUID id = revision == null ? UUID.randomUUID() : revision.current();
+                        Path target = BookComponents.path(settings.stagingDirectory(), id);
+                        new AtomicMetadataFileStore().create(target, components);
+                        componentPath = target;
+                        writer = new DraftManifestStore(clock, () -> id, new DraftManifestCodec());
+                    }
                     DraftReview review = writer.createNative(
                             path,
                             preview.filenameBase() + ".txt",
@@ -165,6 +181,9 @@ final class BookExporter {
                     manifest = review.manifest();
                 } catch (IOException exception) {
                     try {
+                        if (componentPath != null) {
+                            new AtomicMetadataFileStore().delete(componentPath, components);
+                        }
                         Files.deleteIfExists(path);
                         Files.deleteIfExists(DraftManifestStore.markerPath(path));
                         if (linked) {

@@ -4,7 +4,7 @@ BookExport is a Paper 26.4.1 administration plugin that turns a written book or 
 
 Fresh installations use a review-first workflow. An author stages a draft, a trusted administrator reviews it, and an administrator publishes it into CMI's CustomText directory. Existing version 1 and 2 configurations continue in direct compatibility mode until an administrator deliberately migrates them.
 
-BookExport 2.2.0 adds personal drafts, revision history, publication previews and verified restores. Before upgrading, read the [changelog](CHANGELOG.md) and [rollback notes](docs/installation.md#rollback).
+BookExport 2.3.0 adds explicit offhand selection, Markdown and plain text, filtered history, and confirmed retention. The [operator guide](docs/operations.md) covers the optional settings and recovery steps. Before upgrading, read the [changelog](CHANGELOG.md) and [rollback notes](docs/installation.md#rollback).
 
 Canonical player documentation: [docs.1moreblock.com/custom-server-plugins/bookexport/](https://docs.1moreblock.com/custom-server-plugins/bookexport/)
 
@@ -31,7 +31,7 @@ For a book and quill, supply a title such as `/bexport preview Server Rules`. Us
 | Compiler | Oracle JDK 25.0.5.1 |
 | Test and local smoke JVM | Oracle JDK 27.0.1.1 |
 | Build tool | Gradle 9.9.4 wrapper |
-| BookExport | `2.2.0` (release build `026`) |
+| BookExport | `2.3.0` (release build `036`) |
 
 Older Minecraft, Paper, Spigot, and Java releases are intentionally unsupported.
 
@@ -51,6 +51,11 @@ The README gives a technical overview. Focused source pages are available for re
 | [Troubleshooting](docs/troubleshooting.md) | Controlled failure states and recovery guidance |
 | [Importer manifest](docs/plugin-docs.yml) | Stable project identity for the central 1MoreBlock documentation system |
 
+For a new local server, start with the [reviewed example](examples/reviewed.yml).
+The [operator guide](docs/operations.md) covers staff decisions, private source
+copies and retained files. The [local testing guide](docs/local-testing.md)
+covers the build sequence, both Paper fixtures and synthetic books.
+
 ## Feature introduction
 
 Use Minecraft's book editor as an in-game content authoring tool. Hold a finished book and run `/bookexport`. On a fresh installation, BookExport writes a staged draft for staff review instead of immediately changing a live CMI text. A publisher can inspect the draft outside Minecraft, verify its content-free manifest in-game, record an approval or changes request, and publish it with an explicit command.
@@ -67,9 +72,9 @@ Typical uses include:
 
 ## Features
 
-- Supports signed written books and unsigned book-and-quill items in the main hand.
+- Reads signed books and books and quills from the main hand by default. Choose `--offhand` explicitly for preview, stage and export.
 - Uses the signed title automatically or an explicit custom title.
-- Provides unambiguous `/bookexport export [title]` and `/bookexport stage [title]` routes for titles that match subcommands.
+- Provides unambiguous `/bookexport export [--offhand] [title]` and `/bookexport stage [--offhand] [title]` routes for titles that match subcommands.
 - Stages normal exports by default on config version 3; explicit `stage` always stages, even in direct mode.
 - Creates an atomic `<draft>.bookexport-manifest.properties` sidecar for each managed staged draft.
 - Claims a content-free `<draft>.bookexport-creating` marker before exposing a native staged `.txt`, so an interrupted pair creation fails closed instead of being mistaken for a legacy draft.
@@ -85,7 +90,7 @@ Typical uses include:
 - Preserves page order and page boundaries without reflowing or truncating valid book content.
 - Produces correct CMI pagination: controlled `<AutoPage>` first line and `<NextPage>` only between pages.
 - Preserves CMI and PlaceholderAPI-looking tokens for CMI to resolve for the eventual viewer.
-- Converts validated Minecraft colors and decorations to `vanilla`, `legacy`, `strip`, `cmi`, or `mini` output.
+- Converts validated Minecraft colors and decorations to `vanilla`, `legacy`, `strip`, `cmi`, `mini`, `plain` or `markdown` output.
 - Uses normalized Unicode-aware filenames with configurable templates, lowercasing, length limits, and collision suffixes.
 - Writes complete UTF-8 temporary files before collision-safe moves.
 - Lists published, staged, archived, or backup files with chat-safe pagination and clickable controls for players.
@@ -97,7 +102,7 @@ Typical uses include:
 
 ## Requirements and optional integrations
 
-Paper is the only production/plugin API dependency. JUnit and the Paper-aligned Adventure API are used only by the test suite and are not bundled. BookExport does not call the APIs of CMI, CMILib, PlaceholderAPI, Vault, or LuckPerms.
+Paper supplies the plugin API and Adventure at runtime. JUnit and the aligned Adventure test dependencies are not bundled. BookExport does not call the APIs of CMI, CMILib, PlaceholderAPI, Vault, or LuckPerms.
 
 The verification stack uses these optional plugins.
 
@@ -113,7 +118,7 @@ Do not add these plugins to BookExport's Gradle dependencies unless BookExport l
 
 ## Installation
 
-The verified main file is `build/libs/1MB-BookExport-v2.2.0-026-j25-26.4.1.jar`. Use `./gradlew verifyReleaseMetadata` to verify the retained artifacts before an authorized installation. A clean compile creates a new candidate and consumes a new number.
+The verified main file is `build/libs/1MB-BookExport-v2.3.0-036-j25-26.4.1.jar`. Use `./gradlew verifyReleaseMetadata` to verify the retained artifacts before an authorized installation. A clean compile creates a new candidate and consumes a new number.
 
 1. Schedule a clean stop and suspend other writers. Back up the existing plugin, data, transaction journals and published text as one set. Include CMI CustomText even on a first install.
 2. With the server stopped, place only the verified main JAR in `plugins/`. Move any previous BookExport JAR out of plugin discovery. Keep the sources and Javadoc JARs outside the server.
@@ -171,7 +176,7 @@ See [installation and rollback](docs/installation.md) for the complete procedure
    /cmi ctext server_rules <player>
    ```
 
-BookExport never runs `/cmi reload` automatically.
+The packaged configuration leaves automatic refresh off. Check whether a [full CMI reload](docs/integrations.md#cmi-refresh) was requested before repeating it.
 
 With the default policy, an unchanged unreviewed or legacy draft remains publishable for compatibility. That publication records the publisher as the implicit approving actor, including the exact published SHA-256. Explicit approval is still the recommended staff workflow because it makes the review boundary and reviewed bytes visible before publication.
 
@@ -185,9 +190,9 @@ Only grant export and staging access to trusted authors. Book content is intenti
 | --- | --- | --- |
 | `/bexport ...` | Alias for any `/bookexport ...` route | Same as the routed command |
 | `/bookexport` | Process a signed written book using its title; stages in staged mode and publishes directly in direct mode | `bookexport.export` |
-| `/bookexport export [title]` | Explicit normal-workflow export; title is required for book and quill | `bookexport.export`; a custom title also needs `bookexport.export.custom-title` |
-| `/bookexport preview [title]` | Preview staging and check for potential markup | `bookexport.stage` or `bookexport.export`, plus custom-title for a supplied title |
-| `/bookexport stage [title]` | Always stage the held book | Same as preview |
+| `/bookexport export [--offhand] [title]` | Explicit normal-workflow export; title is required for book and quill | `bookexport.export`; a custom title also needs `bookexport.export.custom-title` |
+| `/bookexport preview [--offhand] [title]` | Preview staging and check for potential markup | `bookexport.stage` or `bookexport.export`, plus custom-title for a supplied title |
+| `/bookexport stage [--offhand] [title]` | Always stage the held book | Same as preview |
 | `/bookexport mine [page]` | List personal drafts by server UUID | `bookexport.stage` or `bookexport.export` |
 | `/bookexport revise <file>` | Create a linked draft from the updated book | Same as mine |
 | `/bookexport admin inbox [filter] [page]` | Filter staged review decisions | `bookexport.admin.list.staged` |
@@ -206,25 +211,32 @@ Only grant export and staging access to trusted authors. Book content is intenti
 | `/bookexport admin review <staged-file>` | Show the draft manifest, review state, and current integrity without displaying content | `bookexport.admin.review` |
 | `/bookexport admin approve <staged-file>` | Approve the draft's current SHA-256; later changes invalidate that approval | `bookexport.admin.approve` |
 | `/bookexport admin changes <staged-file>` | Mark a managed draft changes-requested and revoke its approval | `bookexport.admin.approve` |
-| `/bookexport admin history [page]` | List pending/finalized publication records newest first | `bookexport.admin.history` |
+| `/bookexport admin discard <staged-file>` | Preview a private retained copy of an unlinked native draft | `bookexport.admin.discard` |
+| `/bookexport admin prune <manifest-id>` | Preview retention of a finalized publication bundle | `bookexport.admin.prune` |
+| `/bookexport admin history [page] [filters]` | List pending/finalized publication records newest first | `bookexport.admin.history` |
 | `/bookexport admin history show <manifest-id>` | Show one retained publication record by its stable UUID | `bookexport.admin.history` |
 | `/bookexport admin recovery` or `/bookexport admin recovery list [page]` | List interrupted or residual publication journals newest first without changing files | `bookexport.admin.recovery` |
 | `/bookexport admin recovery show <transaction-id>` | Checksum-reconcile one complete transaction UUID without changing files | `bookexport.admin.recovery` |
 | `/bookexport admin publish <staged-file> [fail\|unique\|replace]` | Publish a staged draft; omitted mode uses `publish-collision-mode` | `bookexport.admin.publish`; `replace` also needs `bookexport.admin.replace` |
 | `/bookexport admin reload` | Reload and validate `config.yml` | `bookexport.admin.reload` |
-| `/bookexport admin debug [runtime\|book\|cmi\|workflow\|preview [title]]` | Use the complete read-only debug family through the admin route | `bookexport.admin.debug`; a custom preview title also needs `bookexport.export.custom-title` |
+| `/bookexport admin debug [runtime\|book\|cmi\|workflow\|preview [title]]` | Use the complete read-only debug family through the admin route | Selected debug child permission; a custom preview title also needs `bookexport.export.custom-title` |
 | `/bookexport list [page]` | Backward-compatible published-list shortcut | `bookexport.admin.list` |
 | `/bookexport list <published\|staged\|archive\|backups> [page]` | Scoped list shortcut | Matching list permission |
 | `/bookexport reload` | Compatibility shortcut for admin reload | `bookexport.admin.reload` |
-| `/bookexport debug [runtime]` | Show Java, Paper, build, and failure diagnostics | `bookexport.admin.debug` |
-| `/bookexport debug book` | Inspect held-book type and size without showing content | `bookexport.admin.debug` |
-| `/bookexport debug cmi` | Show detected CMI stack and renderer settings | `bookexport.admin.debug` |
-| `/bookexport debug workflow` | Show config compatibility mode, workflow directories, counts, and collision mode | `bookexport.admin.debug` |
-| `/bookexport debug preview [title]` | Preview destination scope, sanitized filename candidate, pages, UTF-16 units, and bytes without writing | `bookexport.admin.debug`; a custom title also needs `bookexport.export.custom-title` |
+| `/bookexport debug [runtime]` | Show Java, Paper, build, and failure diagnostics | `bookexport.admin.debug.runtime` |
+| `/bookexport debug book` | Inspect held-book type and size without showing content | `bookexport.admin.debug.book` |
+| `/bookexport debug cmi` | Show detected CMI stack and renderer settings | `bookexport.admin.debug.cmi` |
+| `/bookexport debug workflow` | Show config compatibility mode, workflow directories, counts, and collision mode | `bookexport.admin.debug.workflow` |
+| `/bookexport debug preview [title]` | Preview destination scope, sanitized filename candidate, pages, UTF-16 units, and bytes without writing | `bookexport.admin.debug.preview`; a custom title also needs `bookexport.export.custom-title` |
 
 All information, administration, review, history, recovery, list, publish, and debug commands work from the console except held-book inspection, preview, and export/stage.
 
 When multiple list pages exist, player Previous/Next controls run the adjacent list command and preserve the selected scope. A filename can be clicked to copy it. Staged rows identify unreviewed, approved, changes-requested, changed, already-published, association-mismatch, missing, corrupt, or legacy state and expose only actions the sender may use. Review is read-only; Approve, Changes, and Publish controls suggest commands for deliberate submission. Normal staged rows suggest explicit `fail`. A verified and approved restoration can only suggest `replace` for a separately authorized publisher. Console output remains readable, and console publishers type the explicit command manually.
+
+Use `/bexport admin history outcome=explicit` to inspect publication history.
+Optional filters include `player=<server-uuid>` and UTC `since` / `until` dates.
+See the [command reference](docs/commands.md#history-filters-and-retained-files)
+for the full list and the two-minute confirmation procedure.
 
 ## Command examples
 
@@ -290,7 +302,7 @@ When multiple list pages exist, player Previous/Next controls run the adjacent l
 
 | Permission | Default | Purpose |
 | --- | --- | --- |
-| `bookexport.admin` | OP | Grants every documented non-replacing capability, including staging, review decisions, history, read-only recovery, scoped lists, and publication; deliberately excludes replacement |
+| `bookexport.admin` | OP | Grants routine export, review, publication, history, recovery inspection, listing, reload and diagnostics |
 | `bookexport.stage` | False | Allow staging, preview, personal drafts and revisions without direct export |
 | `bookexport.export` | OP | Process the held book through the configured workflow or explicit `stage` route |
 | `bookexport.export.custom-title` | OP | Override the signed title or name a writable-book export |
@@ -308,13 +320,18 @@ When multiple list pages exist, player Previous/Next controls run the adjacent l
 | `bookexport.admin.publish` | OP | Publish staged drafts with `fail` or `unique`, and enter the publish workflow |
 | `bookexport.admin.replace` | False | Use the backed-up `replace` collision mode; independent and not inherited by `bookexport.admin` |
 | `bookexport.admin.reload` | OP | Reload configuration |
-| `bookexport.admin.debug` | OP | View runtime, workflow, CMI, book-size, and preview diagnostics |
+| `bookexport.admin.debug` | OP | Grants all five diagnostic children. Grant individual `.runtime`, `.workflow`, `.cmi`, `.book` or `.preview` nodes for a narrower role. |
+| `bookexport.admin.discard` | False | Confirm moving a native draft into private retained storage |
+| `bookexport.admin.prune` | False | Confirm moving one old publication and its matching files into private retained storage |
+| `bookexport.admin.refresh` | False | Request a full CMI reload when enabled |
+| `bookexport.export.cmi-markup` | False | Submit potential CMI directives with markup restrictions enabled |
+| `bookexport.export.placeholder-markup` | False | Submit potential placeholder syntax with markup restrictions enabled |
 
 Legacy aliases remain available for existing LuckPerms data:
 
 | Legacy node | Default | Grants |
 | --- | --- | --- |
-| `exportbook.command` | False | `bookexport.admin`, therefore every non-replacing capability but not `bookexport.admin.replace` |
+| `exportbook.command` | False | `bookexport.admin` with the same exclusions |
 | `exportbook.export` | False | `bookexport.export` and `bookexport.export.custom-title` |
 | `exportbook.list` | False | Published listing through `bookexport.admin.list` |
 | `exportbook.help` | False | `bookexport.help` |
@@ -434,7 +451,7 @@ The scanner reports one of nine explicit assessments: `abandoned-before-live-com
 
 Recovery inspection is intentionally passive and idempotent. BookExport never automatically replays, repairs, retries, republishes, rolls back, restores, deletes, completes archival, promotes a manifest, cleans a journal, or reloads CMI. Preserve the files and use the [troubleshooting procedure](docs/troubleshooting.md#manual-reconciliation-procedure) for manual review. This journal protects reviewed staged `/bookexport admin publish`; direct compatibility-mode exports use the cooperative publication lock but do not create manifests, archives, backups, or transaction journals.
 
-BookExport deliberately does not execute `/cmi reload`; an administrator remains responsible for reviewing the published file and refreshing CMI.
+A full CMI reload request after completed CMI publication requires both `cmi-refresh: true` and `bookexport.admin.refresh`. Always verify the result as a viewer. Recovery and direct exports never request a reload.
 
 ## Placeholders
 
@@ -505,6 +522,12 @@ BookExport therefore:
 
 ## Configuration
 
+The [complete configuration reference](docs/configuration.md) includes strict
+approval and command parsing, limits, language, restricted markup, CMI header
+directives and page labels, blank-page handling, private JSON, manual retention
+and optional refresh. New controls are opt-in. The [sample](examples/reviewed.yml)
+uses a private destination and leaves CMI refresh off.
+
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `config-version` | `3` | Configuration schema marker; older version 2 files receive direct compatibility behavior |
@@ -522,7 +545,7 @@ BookExport therefore:
 | `pagination-on-first-page` | `false` | Also write the marker before page 1; leave false for CMI |
 | `cmi-document-header` | `<AutoPage>` | Controlled first line in `cmi` mode |
 | `book-meta` | `false` | Add title, author, exporter, time, page, and UTF-16 unit metadata |
-| `color-code-handling` | `cmi` | `vanilla`, `legacy`, `strip`, `cmi`, or `mini` |
+| `color-code-handling` | `cmi` | `vanilla`, `legacy`, `strip`, `cmi`, `mini`, `plain` or `markdown` |
 | `list-page-size` | `10` | Filenames shown per list page, clamped to 1-50 |
 | `debug-logging` | `false` | Add content-free stage/direct-export statistics; review and publication audit metadata is logged independently |
 
@@ -548,7 +571,7 @@ Version 2 is supported as a compatibility state, not silently upgraded:
 - The existing file loads without being rewritten.
 - Normal `/bookexport`, `/bookexport export`, and legacy-title routes retain direct publication behavior.
 - Existing exports are not moved.
-- `/bookexport stage [title]` is available and always stages.
+- `/bookexport stage [--offhand] [title]` is available and always stages.
 - Published listing remains the default list behavior.
 
 To opt in to config version 3:
@@ -571,7 +594,9 @@ A config version newer than this build supports is rejected instead of being gue
 | `legacy` | Convert valid section-sign colors/decorations to ampersand form |
 | `strip` | Remove valid colors, decorations, and resets; preserve malformed/literal section signs |
 | `cmi` | Convert colors to `{#RRGGBB}` and decorations/resets to `&` codes |
-| `mini` | Convert colors and decorations to MiniMessage tags; full component-aware style fidelity is a planned improvement |
+| `mini` | Serialize signed colors and decorations with Adventure and escape player-entered tags |
+| `plain` | Produce plain visible text without the default CMI separators |
+| `markdown` | Retain signed bold, italic and strikethrough, escaping Markdown punctuation |
 
 Hex input is validated before conversion. Malformed sequences are treated as text rather than blindly consuming nearby characters.
 
@@ -589,6 +614,10 @@ Hex input is validated before conversion. Malformed sequences are treated as tex
 - Staged publication uses its explicit or configured collision mode; only `replace` may modify an existing target, and it first creates a timestamped backup.
 
 ## Security and privacy
+
+- The administration parent excludes replace, discard, prune, CMI refresh and both markup exceptions. Check [effective child permissions](docs/permissions.md) after changing roles.
+- With `component-sidecar` enabled, hidden JSON in staging can include page text, click commands and hover data. Never publish or attach it to a support report.
+- Retention moves verified copies out of active use. It consumes disk. Keep hidden revision links, receipts, backups and complete chains together. Follow the [recovery procedure](docs/operations.md#retention-procedure) if a move is interrupted.
 
 - `servers/`, build output, caches, logs, IDE files, and local OS metadata are excluded by `.gitignore`.
 - Debug output reports sizes and selected validated settings, never page text, server secrets, or the full configuration file.
@@ -609,6 +638,9 @@ Hex input is validated before conversion. Malformed sequences are treated as tex
 
 ## Building and testing
 
+See [local testing](docs/local-testing.md) to check worktree numbers, run both
+offline Paper tests or generate disposable books.
+
 Run the canonical build from the project root. Preserve any previous release files and checksums outside `build/` first.
 
 ```bash
@@ -627,16 +659,16 @@ The Gradle wrapper pins its distribution checksum. Dependency verification is st
 - Testing or inspecting unchanged artifacts consumes no number. A normal `./gradlew test` can trigger compilation when inputs have changed. `./gradlew verifyReleaseMetadata` checks retained JARs, checksums and current docs without building. `./gradlew verifyPaperFixtures` checks the supplied `BOOKEXPORT_PAPER_90_JAR` and `BOOKEXPORT_PAPER_91_JAR` files and their API pins without starting Paper.
 - The canonical build checks each new candidate, writes `build/libs/SHA256SUMS` and checks documentation for the last accepted release. After both isolated server runs, update `gradle/release.properties`, release documentation, the changelog and `docs/verification/` together. Verify the retained bytes again. Keep historical records and licensed test material separate.
 
-### Build 026 verification
+### Build 036 verification
 
 The maintained server is Paper 26.4.1 BETA build 91 (`paper-26.4.1-91.jar`) with SHA-256
 `c96f71504de828fc0faa5999668722d7b9c895959880eb29661a35916200ca8f`.
 The compatibility build 90 server SHA-256 is
 `4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d`.
 
-The main artifact has SHA-256 `342bc5075ff65224d0f7a584dd6adb9f168e7a227a38c81fc96747a847238831`.
+The main artifact has SHA-256 `8eba1157b0dc8693c23c8dfca592ca1890031e92a075def05ef3732ef4ed76d5`.
 
-The final suite passed 344 tests with no skips. Standalone and CMI-integrated runs on both Paper builds passed gameplay, shutdown and restart checks. The [full verification record](docs/verification/build-026.md) covers the exact dependencies, refusal and recovery tests, and remaining limitations. Earlier evidence stays under [release verification](docs/verification/).
+All 365 JUnit tests and seven local tooling and documentation checks passed with no skips. The Paper runs covered 22 scenarios and four additional standalone starts. Standalone and CMI-integrated runs on both Paper builds passed gameplay, shutdown and restart checks. The [full verification record](docs/verification/build-036.md) covers the exact dependencies, refusal and recovery tests, and remaining limitations. Earlier evidence stays under [release verification](docs/verification/).
 
 For runtime validation, use the [beta tester checklist](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/checklist-bookexport.md). The [feature backlog](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/feature-improvements-bookexport.md) covers proposed work. Both files stay in the source repository outside the central player-documentation namespace.
 

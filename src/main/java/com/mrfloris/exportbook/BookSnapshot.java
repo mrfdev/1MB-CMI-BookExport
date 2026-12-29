@@ -9,10 +9,19 @@ record BookSnapshot(
         String styledTitle,
         String plainAuthor,
         String styledAuthor,
-        List<String> pages
+        List<String> pages,
+        BookComponents components
 ) {
+    BookSnapshot(boolean signed, String plainTitle, String styledTitle, String plainAuthor,
+                 String styledAuthor, List<String> pages) {
+        this(signed, plainTitle, styledTitle, plainAuthor, styledAuthor, pages, null);
+    }
+
     BookSnapshot {
         pages = List.copyOf(pages);
+        if (components != null && components.pages().size() != pages.size()) {
+            throw new IllegalArgumentException("The page counts disagree.");
+        }
     }
 
     int pageCount() {

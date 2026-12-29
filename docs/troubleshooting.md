@@ -34,7 +34,7 @@ create a second file. Tab suggestions can briefly lag external file edits.
 ### Paper discovers BookExport twice
 
 Stop Paper and leave exactly one BookExport main JAR in `plugins/`. Do not install
-the source or Javadoc JAR, and do not keep build 026 beside an older plugin JAR.
+the source or Javadoc JAR, and do not keep build 036 beside an older plugin JAR.
 Restart cleanly; do not use `/reload` or a hot-reload plugin.
 
 ### BookExport disables itself because configuration is invalid
@@ -82,9 +82,9 @@ unknown command words that might otherwise become export titles.
 
 ### BookExport says to hold a supported book
 
-Put a written book or book and quill in the player's main hand. Books in the off
-hand, another inventory slot, or another material are not read. The player-only
-preview and book diagnostics also require that main-hand item.
+Put a written book or book and quill in the main hand. To use the other hand,
+supply `--offhand` immediately after `preview`, `stage` or `export`. There is no
+automatic fallback. Revision and held-book diagnostics always use the main hand.
 
 ### The held book has no pages
 
@@ -129,8 +129,7 @@ Confirm `color-code-handling` with `/bookexport debug cmi` and review the select
 profile in [Configuration](configuration.md#color-and-page-output). BookExport
 serializes visible text, colors, decorations, newlines, blank lines, Unicode, and
 page order. A plain `.txt` file cannot preserve hover, click, insertion, selector,
-or other interactive component behavior. The `mini` conversion is not a full
-component-aware MiniMessage renderer.
+or other interactive component behavior. The `mini` renderer keeps signed visual styles. Only the optional private JSON retains the source interactions.
 
 BookExport does not reflow or truncate valid source pages. Minecraft's visible page
 capacity depends on glyph widths, formatting, wrapping, and line breaks, so there is
@@ -397,8 +396,7 @@ log before deciding whether any manual recovery is needed. Do not blindly retry.
 ### Preview or review warns about markup
 
 Inspect the staged text outside Minecraft for unintended CMI directives,
-interactive tags and placeholders. Counts are advisory. BookExport preserves
-the text and does not execute or sanitize it. Review and publication preview
+interactive tags and placeholders. Counts are advisory. Check whether markup restrictions or literal angle-bracket escaping are enabled. BookExport never executes authored tags. Review and publication preview
 scan staged UTF-8 files up to 8 MiB. If the scan fails, check size and encoding
 privately before deciding what to publish.
 
@@ -406,7 +404,7 @@ privately before deciding what to publish.
 
 Confirm `/bookexport list published`, verify the configured published directory with
 `/bookexport debug cmi`, and run `/cmi reload` before
-`/cmi ctext <name> <player>`. BookExport deliberately does not reload CMI. CMI is an
+`/cmi ctext <name> <player>`. Check first whether a [refresh was requested](integrations.md#cmi-refresh). CMI is an
 optional file consumer and must be installed and configured separately.
 
 ### CMI shows an unexpected blank or extra page
@@ -439,11 +437,9 @@ expansion can leave a token visible.
   shared workflows supported and cannot stop a tool that ignores advisory locks;
   keep one BookExport installation as the workflow owner and keep other writers out
   during publication.
-- BookExport has no automatic archive/backup retention, prune command, or rollback
-  command.
-- BookExport never reloads CMI automatically.
-- Plain text cannot preserve every interactive Adventure component feature, and the
-  `mini` output profile is not a full component renderer.
+- Discard and prune require independent permission and confirmation. A retained directory without `complete.log` needs [manual review](operations.md#retention-procedure). Preserve the originals and the retained copies.
+- A CMI refresh request cannot confirm the viewer result. Check the existing published file before a manual reload.
+- Only a private component sidecar can retain original click and hover events. Never attach it to a support report.
 
 ## Collecting safe diagnostics
 

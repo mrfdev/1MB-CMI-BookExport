@@ -82,7 +82,7 @@ class BookTextRendererTest {
                 case CMI -> "<AutoPage>\n{#FF5555}Red &lbold&n under&r plain";
                 case VANILLA -> input;
                 case MINI -> "<#FF5555>Red <bold>bold<underlined> under<reset> plain";
-                case STRIP -> "Red bold under plain";
+                case STRIP, PLAIN, MARKDOWN -> "Red bold under plain";
                 case LEGACY -> "&cRed &lbold&n under&r plain";
             };
             assertEquals(expected + "\n", BookTextRenderer.render("Tester", book(List.of(input)), EXPORTED_AT,
