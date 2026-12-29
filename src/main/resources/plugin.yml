@@ -29,6 +29,10 @@ permissions:
       bookexport.admin.reload: true
       bookexport.admin.debug: true
 
+  bookexport.stage:
+    description: Allows staging, preview, personal drafts and revisions without direct export.
+    default: false
+
   bookexport.export:
     description: Allows exporting a held written or writable book.
     default: op

@@ -66,3 +66,22 @@ list-page-size: 10
 
 # Adds detailed, content-free export diagnostics to the server log.
 debug-logging: false
+
+# Optional review policy. Require a separate approval decision even for legacy files.
+strict-approval: false
+# Reject unknown commands. Set true to prevent mistyped commands becoming legacy titles.
+strict-commands: false
+
+# Zero disables each limit. Cooldown is in seconds per server UUID.
+cooldown-seconds: 0
+max-export-bytes: 0
+max-files: 0
+max-storage-bytes: 0
+
+# Author-facing text. Choose en or nl. Override individual labels as plain text.
+language: en
+# messages:
+#   staged: "Staged draft"
+#   waiting: "Waiting for staff review"
+#   copy: "Copy filename"
+#   details: "Details"

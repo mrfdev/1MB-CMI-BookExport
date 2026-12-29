@@ -15,6 +15,14 @@ exist.
 | --- | --- | --- |
 | `config-version` | `3` | Positive schema number. Version 3 is current. In a nonempty file a missing key is treated as version 1, and any positive version below 3 enters direct compatibility mode. A value above 3 or below 1 is rejected. |
 | `workflow-mode` | `staged` | `staged` or `direct` for version 3. In `staged`, normal exports create drafts. In `direct`, normal exports write immediately to the published directory. `/bookexport stage` always stages. Older compatibility configurations always run in `direct`, regardless of this key. |
+| `strict-approval` | `false` | Require an explicit approval of the current staged bytes, including legacy drafts. |
+| `strict-commands` | `false` | Reject unknown top-level words instead of using them as legacy export titles. |
+| `cooldown-seconds` | `0` | Minimum time between successful saves by the same server UUID. |
+| `max-export-bytes` | `0` | Maximum UTF-8 bytes for one rendered file, restored copy or staged publication. |
+| `max-files` | `0` | Maximum combined regular text file count across staging, published, archive and backup directories. |
+| `max-storage-bytes` | `0` | Maximum combined text file bytes across those four directories. |
+| `language` | `en` | Select English (`en`) or Dutch (`nl`) for author-facing labels. |
+| `messages` | No overrides | Replace selected labels with plain text. |
 | `staging-directory` | `staging` | Directory for staged `.txt` drafts and their manifest sidecars. |
 | `archive-directory` | `archive` | Directory for timestamped copies of successfully published drafts and finalized manifest history. |
 | `backup-directory` | `backups` | Directory for timestamped copies made before a `replace` publication. |
@@ -29,7 +37,7 @@ exist.
 | `cmi-document-header` | `<AutoPage>` | Controlled first line emitted only in `cmi` color mode. A blank value in `cmi` mode is replaced with `<AutoPage>` and logged as a warning. |
 | `book-meta` | `false` | Add title, author, exporting player, ISO local export time, page count, and UTF-16 unit count before the book pages. |
 | `color-code-handling` | `cmi` | `vanilla`, `legacy`, `strip`, `cmi`, or `mini`. An unknown value falls back to `cmi` with a warning. |
-| `list-page-size` | `10` | Number of entries per file list, publication history, or recovery list page. Values are clamped to `1`–`50` with a warning. |
+| `list-page-size` | `10` | Number of entries per file list, inbox, personal draft, publication history or recovery page. Values are clamped to `1`–`50` with a warning. |
 | `debug-logging` | `false` | Add content-free stage/direct-export statistics such as filename, actor, counts, and manifest ID. Review and publication audit metadata is logged independently. BookExport never logs book pages. |
 
 ### Workflow modes
@@ -38,11 +46,60 @@ exist.
 | --- | --- | --- |
 | `/bookexport` or `/bookexport export [title]` | Writes a unique managed draft to `staging-directory` | Writes a unique `.txt` directly to `exported-books-directory` |
 | `/bookexport stage [title]` | Writes a unique managed draft | Writes a unique managed draft |
+| `/bookexport preview [title]` | Previews staging without saving | Previews staging without saving |
+| `/bookexport revise <staged-file>` | Creates a new linked draft | Creates a new linked draft |
 | Review, approval, archive, and replacement backup | Available for staged drafts | Available for drafts in `staging-directory`, including those created with the explicit `stage` route |
 
 A direct export does not create a draft manifest, archive, or replacement backup.
 It also does not create a publication transaction journal. Direct mode is retained
 for existing installations, but `staged` is the safer authoring default.
+
+### Review and command policy
+
+For authors who should only submit drafts, grant [stage-only access](permissions.md)
+even on a direct server. `strict-approval` applies to staged publication. In
+direct mode, normal exports bypass that review. The default policy permits
+implicit publisher approval for unchanged unreviewed and legacy drafts.
+Restores always require explicit approval and backed-up replacement.
+Superseded drafts cannot be approved or published.
+
+Enable `strict-commands` to prevent typos from creating files. Use
+`/bookexport stage My Guide` or `/bookexport export My Guide` for custom
+titles. These explicit routes also work when a title begins with a command
+word such as `mine`.
+
+### Cooldown and space limits
+
+Each numeric limit takes a nonnegative integer. Zero disables that limit.
+Player cooldowns apply to successful staging, revision, direct export and
+restore saves. Preview and publication have no cooldown. Restarting or
+successfully reloading BookExport clears the in-memory cooldowns.
+
+The shared limits count regular `.txt` files directly inside the four workflow
+directories, including existing CMI texts and superseded drafts. They exclude
+metadata, journals and locks. A staged publication needs room for one more
+text file and its bytes after archiving and staged cleanup. The individual
+byte limit also applies to a staged file edited outside the game. Allow extra
+disk space for temporary copies, backups and interrupted operations. Hitting
+a limit never prunes old files.
+
+### Author-facing labels
+
+Select a language and override individual labels as needed. For example,
+these settings use Dutch labels and customize the review message.
+
+```yaml
+language: nl
+messages:
+  waiting: "Een medewerker bekijkt je concept."
+  copy: "Bestandsnaam kopiëren"
+```
+
+Accepted labels are `staged`, `waiting`, `copy`, `details`, `mine`, `revise`,
+`empty`, `preview`, `stage`, `title`, `signed`, `pages`, `bytes`, `direct`,
+`review`, `approved`, `changes`, `changed` and `superseded`. Each override must
+be a nonblank string of up to 160 UTF-16 units without control characters.
+These labels use literal text. Commands and staff diagnostics stay in English.
 
 ### Publication collision modes
 
@@ -122,11 +179,16 @@ without replacing the previous validated runtime settings.
 
 ## Reload behavior
 
-Use:
+After editing `config.yml`, check the candidate before applying it.
 
 ```text
+/bookexport admin validate
 /bookexport admin reload
 ```
+
+Validation checks YAML, policy, workflow paths and access to their nearest
+existing parent. It creates no folders or probe files and leaves current
+settings active. Reload performs final creation and write tests.
 
 An empty, malformed or symbolic-link configuration is rejected. Only startup creates
 a missing file. A missing file during reload leaves the running settings intact.
@@ -187,6 +249,7 @@ plugins/
       <draft>.txt
       <draft>.txt.bookexport-manifest.properties
       <draft>.txt.bookexport-creating       # transient; present after an interrupted stage
+      .bookexport-revision-<previous-draft-uuid>.link
     archive/
       <timestamp>_published_<draft>_<transaction-uuid>.txt
       <timestamp>_published_<draft>_<transaction-uuid>.txt.bookexport-manifest.properties
@@ -197,13 +260,18 @@ plugins/
   CMI/
     CustomText/
       <published>.txt
-      .bookexport-publication.lock         # created by publication, retained between writes
+      .bookexport-publication.lock         # retained between writes
 ```
 
 Managed manifest sidecars contain IDs, actors, timestamps, filenames, page/unit/byte
 counts, checksums, review decisions, and publication outcomes. They do not contain
 book pages. They can contain player names, UUIDs, signed-book author names, and
 private filenames, so treat them as staff data.
+
+Keep the hidden revision links with staging, including after publishing a
+successor. They preserve previous and next IDs, timestamps and size changes
+without page content. The old draft and review remain intact. Removing a link
+can break revision history and the block on publishing a superseded draft.
 
 BookExport has no database and no retention-period, maximum-history, or automatic
 cleanup setting. Drafts remain until published or removed deliberately. Successful

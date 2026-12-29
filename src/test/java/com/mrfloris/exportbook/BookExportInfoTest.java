@@ -33,7 +33,7 @@ class BookExportInfoTest {
         List<Component> messages = info().messages(true, true, true, true);
 
         assertEquals(List.of(
-                "BookExport 2.0.3 build " + BUILD.buildNumber(),
+                "BookExport " + BUILD.version() + " build " + BUILD.buildNumber(),
                 "About: Turn a held written book or book and quill into a reviewable UTF-8 CMI CustomText draft",
                 "Compatibility: Paper 26.4.1 beta build 91, Java target 25",
                 "Compile API: 26.4.1.build.91-beta",
@@ -48,7 +48,7 @@ class BookExportInfoTest {
         ), messages.stream().map(BookExportInfoTest::plainText).toList());
 
         assertClick(messages.get(7), ClickEvent.Action.SUGGEST_COMMAND, "/bookexport help");
-        assertClick(messages.get(8), ClickEvent.Action.SUGGEST_COMMAND, "/bookexport stage [title]");
+        assertClick(messages.get(8), ClickEvent.Action.SUGGEST_COMMAND, "/bookexport stage");
         assertClick(messages.get(9), ClickEvent.Action.SUGGEST_COMMAND, "/bookexport list staged");
         assertChildClick(messages.get(10), ClickEvent.Action.OPEN_URL, DOCS_URL);
         assertChildClick(messages.get(11), ClickEvent.Action.OPEN_URL, SOURCE_URL);
@@ -60,7 +60,7 @@ class BookExportInfoTest {
         List<String> text = messages.stream().map(BookExportInfoTest::plainText).toList();
 
         assertEquals(List.of(
-                "BookExport 2.0.3 build " + BUILD.buildNumber(),
+                "BookExport " + BUILD.version() + " build " + BUILD.buildNumber(),
                 "About: Turn a held written book or book and quill into a reviewable UTF-8 CMI CustomText draft",
                 "Compatibility: Paper 26.4.1 beta build 91, Java target 25",
                 "Compile API: 26.4.1.build.91-beta",
@@ -87,7 +87,7 @@ class BookExportInfoTest {
         );
         assertFalse(text.stream().anyMatch(line -> line.startsWith("/bookexport list staged")));
         assertClick(messages.get(7), ClickEvent.Action.SUGGEST_COMMAND, "/bookexport help");
-        assertClick(messages.get(8), ClickEvent.Action.SUGGEST_COMMAND, "/bookexport stage [title]");
+        assertClick(messages.get(8), ClickEvent.Action.SUGGEST_COMMAND, "/bookexport stage");
         assertChildClick(messages.get(9), ClickEvent.Action.OPEN_URL, DOCS_URL);
         assertChildClick(messages.get(10), ClickEvent.Action.OPEN_URL, SOURCE_URL);
     }

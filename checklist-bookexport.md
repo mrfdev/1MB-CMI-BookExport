@@ -4,9 +4,9 @@ Use this checklist for an in-game review on the dedicated Paper 26.4.1 BookExpor
 
 ## Automated baseline
 
-- Build 025 uses Oracle JDK 25.0.5.1 for compilation, Java 25 class files, and Paper API `26.4.1.build.91-beta`.
+- Build 026 uses Oracle JDK 25.0.5.1 for compilation, Java 25 class files, and Paper API `26.4.1.build.91-beta`.
 - The Gradle test worker, isolated Paper 26.4.1 BETA build 91 and compatibility build 90 use Oracle JDK 27.0.1.1.
-- Main JAR SHA-256: `b3c8e94a3353ad032a85ed2d6ffc2c53df2caa34c461b6b5526e213a8784090e`.
+- Main JAR SHA-256: `342bc5075ff65224d0f7a584dd6adb9f168e7a227a38c81fc96747a847238831`.
 
 - [x] Verify first-space completions on both command names with restricted and privileged senders. Confirm they never expose unauthorized filenames or replacement options.
 - [x] Check that an edited draft and a changes-requested draft stay blocked, with no CMI reload advice.
@@ -15,7 +15,7 @@ Use this checklist for an in-game review on the dedicated Paper 26.4.1 BookExpor
 - [x] Confirm a queued export is discarded on disconnect and distinguish it from a write that started before the player left.
 - [x] Verify 100 writable pages with blank pages and a 1,024-unit page produce exactly 99 boundaries without changing held metadata.
 
-See the [current verification record](docs/verification/build-025.md) for executed checks and results.
+See the [current verification record](docs/verification/build-026.md) for executed checks and results.
 Earlier results are retained under [release verification](docs/verification/).
 
 The sections below are a fresh manual test record. Record observations for the
@@ -42,8 +42,8 @@ force-kill a server.
 ## Before connecting
 
 - [ ] An administrator confirms the newest BookExport JAR is installed and older copies are removed.
-- [ ] The installed artifact is `1MB-BookExport-v2.0.3-025-j25-26.4.1.jar`.
-- [ ] `/version BookExport` reports `2.0.3`; `/bookexport info` and `/bookexport version` report build `025`, exact API `26.4.1.build.91-beta`, and a clickable canonical docs link.
+- [ ] The installed artifact is `1MB-BookExport-v2.2.0-026-j25-26.4.1.jar`.
+- [ ] `/version BookExport` reports `2.2.0`; `/bookexport info` and `/bookexport version` report build `026`, exact API `26.4.1.build.91-beta`, and a clickable canonical docs link.
 - [ ] `/version` reports the selected server. Check the actual server separately from the compile target in `/bookexport info`.
 - [ ] The server runtime reports Java 25 or newer (record the exact version above) and the plugin reports Java target 25; automated startup coverage used Oracle JDK 27.0.1.1.
 - [ ] A fresh `config.yml` reports config version 3 and workflow `staged`.
@@ -135,7 +135,23 @@ Test with an unprivileged player, narrow individual nodes, the master node, and 
 - [ ] `/bookexport <title>` remains a working legacy shorthand and follows the configured workflow.
 - [ ] Reserved words can be titles through explicit syntax, such as `/bookexport export info` and `/bookexport stage list`.
 - [ ] Success messages distinguish a staged draft from a direct publication and include filename, pages, and UTF-8 bytes.
-- [ ] Fixed-arity commands such as `info`, `help`, `status`, and `reload` reject unexpected extra arguments with controlled usage instead of silently ignoring them.
+- [ ] Fixed-arity commands such as `info`, `status`, and `reload` reject unexpected extra arguments with controlled usage instead of silently ignoring them.
+
+## Author and staff workflows
+
+- [ ] Use a restricted author with only `bookexport.stage` on a direct server. Check that stage, preview and mine work and that normal export is denied.
+- [ ] Click the stage example in info with a signed book. Confirm the actual title survives and the chat input contains no brackets.
+- [ ] Check the receipt on a narrow client. Copy the full filename including the collision suffix, open My drafts and hover Details for the ID and checksum.
+- [ ] Test a signed book and a book and quill with custom-title access denied and granted. Verify the guidance in English and Dutch.
+- [ ] Attempt to view or revise another player's draft by name. Verify identical behavior for an unknown draft. Repeat with a renamed account using its original UUID.
+- [ ] Revise a draft after Changes. Check both versions after restart, compare the page and byte counts and confirm that the previous version is blocked.
+- [ ] Test each inbox filter across pages. Check that hidden staff actions stay hidden with explicit permission denials.
+- [ ] Edit the draft after Review and resubmit an earlier Approve, Changes or Publish suggestion. Repeat after reusing the filename for a different draft. Require a fresh review.
+- [ ] Confirm publication preview and a collision refusal preserve the original decision and leave legacy files untracked.
+- [ ] Enable strict approval. Check both managed and legacy drafts. Restore a verified archive and a backup, inspect each staged copy, approve and replace. Verify exact bytes of the new backup.
+- [ ] Test malformed language labels, invalid limits and overlapping paths with validate. No new folder or settings change should result.
+- [ ] Check that an over-limit export or publication leaves prior content, decisions and recovery data intact.
+- [ ] Compare markup counts for ordinary pagination, embedded CMI directives, interactive tags and placeholders. Inspect the file manually even if no warning appears.
 
 ## Staged workflow
 
@@ -287,7 +303,7 @@ Create enough disposable `.txt` fixtures in each scope to produce at least three
 - [ ] Clicking Approve or Changes only suggests the complete command; no state changes until the tester submits it.
 - [ ] A staged row has a Publish action only for senders allowed to publish.
 - [ ] Clicking Publish only places a suggested publish command in chat; the staged and published files do not change until the tester submits it.
-- [ ] The suggested Publish command explicitly ends in `fail`, even if the configured default is temporarily `unique` or `replace-with-backup`.
+- [ ] The ordinary staged-row Publish command explicitly ends in `fail`, even if the configured default is temporarily `unique` or `replace-with-backup`.
 - [ ] Published, archive, and backup rows do not offer a staged Publish action.
 - [ ] Console listing remains readable and works with explicit scope/page arguments; console publishers can type the documented publish command manually.
 - [ ] Invalid scope, zero/negative page, non-number page, and past-last page produce controlled messages without exceptions.

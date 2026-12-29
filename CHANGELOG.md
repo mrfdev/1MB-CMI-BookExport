@@ -1,6 +1,15 @@
 # BookExport changelog
 
-## BookExport 2.0.3 build 025 · 2026-12-27
+## BookExport 2.2.0 build 026 · 2026-12-28
+
+- Preview staging, find personal drafts by UUID and submit new revisions while preserving prior decisions. Copy the actual filename from the receipt.
+- Add a staging-only permission, help topics, a filtered inbox, revision comparisons and advisory markup counts. Show full history and recovery IDs in console.
+- Bind suggested decisions to the displayed revision. Check publication blockers before adopting legacy files or recording implicit approval. Keep syntax hints out of clickable titles.
+- Preview publication names and backups. Restore verified historical bytes through a separate review and explicit backed-up replacement.
+- Check candidate configuration without writing files. Configure strict approvals, strict command parsing, limits and English or Dutch author labels. Existing version 3 configurations keep compatible defaults.
+- Compile against Paper API `26.4.1.build.91-beta` and verify on Paper 26.4.1 BETA build 91 and compatibility build 90. See the [verification record](docs/verification/build-026.md) and [rollback requirements](docs/installation.md#rollback).
+
+## BookExport 2.0.3 build 025 · 2026-12-27 <!-- release-metadata-history -->
 
 - Target Paper 26.4.1 BETA build 91 with `26.4.1.build.91-beta`. Use the same artifact on compatibility build 90.
 - Register `/bookexport` and `/bexport` through Paper BasicCommand. Preserve permission defaults, legacy aliases, scoped completion, custom titles and the independent replacement grant.
@@ -10,7 +19,7 @@
 - Pin Gradle 9.9.4 and JUnit 6.1.3 and verify dependency checksums strictly. Compile with installed Oracle JDK 25 for Java 25 bytecode. Run tests and Paper with Oracle JDK 27.
 - Advance the build number before each plugin compile, including failed attempts. Verify retained release JARs without recompiling.
 
-The [verification record](docs/verification/build-025.md) includes the artifact hashes, attempt history and local test results. See [installation and rollback](docs/installation.md#rollback) before any authorized server work.
+The [verification record](docs/verification/build-025.md) includes the artifact hashes, attempt history and local test results. See [installation and rollback](docs/installation.md#rollback) before any authorized server work. <!-- release-metadata-history -->
 
 ## Previous releases
 

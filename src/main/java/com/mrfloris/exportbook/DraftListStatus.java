@@ -6,6 +6,11 @@ import java.util.Objects;
 enum DraftListStatus {
     UNREVIEWED("Unreviewed", true, true, true),
     APPROVED("Approved", true, true, true),
+    IMPLICITLY_APPROVED("Implicit approval", true, true, true),
+    SUPERSEDED("Superseded", false, false, false),
+    RESTORE_PENDING("Restore awaiting approval", false, true, true),
+    RESTORE_APPROVED("Restore approved", true, true, true),
+    RESTORE_CHANGED("Restore changed", false, false, false),
     CHANGES_REQUESTED("Changes requested", false, true, false),
     CONTENT_CHANGED("Changed", false, true, true),
     LEGACY_UNTRACKED("Legacy", true, true, true),
@@ -39,17 +44,22 @@ enum DraftListStatus {
         }
         return switch (review.integrity()) {
             case LEGACY_UNTRACKED -> LEGACY_UNTRACKED;
-            case CONTENT_CHANGED -> CONTENT_CHANGED;
+            case CONTENT_CHANGED -> review.restored() ? RESTORE_CHANGED : CONTENT_CHANGED;
             case ASSOCIATION_MISMATCH -> ASSOCIATION_MISMATCH;
             case DRAFT_MISSING -> DRAFT_MISSING;
-            case VERIFIED -> fromReviewStatus(review.manifest().reviewStatus());
+            case VERIFIED -> fromReviewStatus(review.manifest());
         };
     }
 
-    private static DraftListStatus fromReviewStatus(DraftReviewStatus status) {
-        return switch (status) {
-            case UNREVIEWED -> UNREVIEWED;
-            case APPROVED -> APPROVED;
+    private static DraftListStatus fromReviewStatus(DraftManifest manifest) {
+        return switch (manifest.reviewStatus()) {
+            case UNREVIEWED -> manifest.origin() == DraftOrigin.RESTORED ? RESTORE_PENDING : UNREVIEWED;
+            case APPROVED -> {
+                if (manifest.origin() == DraftOrigin.RESTORED) {
+                    yield RESTORE_APPROVED;
+                }
+                yield manifest.reviewDecision().implicit() ? IMPLICITLY_APPROVED : APPROVED;
+            }
             case CHANGES_REQUESTED -> CHANGES_REQUESTED;
         };
     }
@@ -60,6 +70,10 @@ enum DraftListStatus {
 
     boolean publishSuggestionAllowed() {
         return publishSuggestionAllowed;
+    }
+
+    boolean publishSuggestionAllowed(boolean strictApproval) {
+        return publishSuggestionAllowed && (!strictApproval || this == APPROVED || this == RESTORE_APPROVED);
     }
 
     boolean approveSuggestionAllowed() {

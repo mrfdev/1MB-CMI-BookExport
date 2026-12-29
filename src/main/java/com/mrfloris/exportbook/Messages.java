@@ -43,8 +43,14 @@ final class Messages {
     }
 
     static Component command(String command, String description) {
-        TextComponent clickable = Component.text(command, NamedTextColor.YELLOW)
-                .clickEvent(ClickEvent.suggestCommand(command))
+        // Template arguments are display hints, never literal titles or filenames.
+        String suggestion = command.replaceFirst(" [<\\[].*$", "");
+        return suggest(command, suggestion, description);
+    }
+
+    static Component suggest(String label, String suggestion, String description) {
+        TextComponent clickable = Component.text(label, NamedTextColor.YELLOW)
+                .clickEvent(ClickEvent.suggestCommand(suggestion))
                 .hoverEvent(HoverEvent.showText(Component.text("Click to suggest", NamedTextColor.GRAY)));
         return clickable.append(Component.text(" - " + description, NamedTextColor.GRAY));
     }
@@ -95,13 +101,15 @@ final class Messages {
             DraftListStatus status,
             boolean canReview,
             boolean canApprove,
-            boolean canPublish
+            boolean canPublish,
+            DraftVersion version,
+            boolean strict
     ) {
         TextComponent.Builder entry = Component.text()
                 .append(Component.text("- ", NamedTextColor.GRAY))
                 .append(copyableFilename(filename, "Click to copy this staged filename"))
                 .append(Component.space())
-                .append(statusBadge(status));
+                .append(statusBadge(status, strict));
 
         if (canReview) {
             entry.append(Component.space()).append(action(
@@ -111,34 +119,40 @@ final class Messages {
                     "Open content-free manifest and checksum details"
             ));
         }
-        if (canApprove && status.approveSuggestionAllowed()) {
+        if (version != null && canApprove && status.approveSuggestionAllowed()) {
             entry.append(Component.space()).append(action(
                     "Approve",
                     NamedTextColor.GREEN,
-                    ClickEvent.suggestCommand("/bookexport admin approve " + filename),
+                    ClickEvent.suggestCommand(DraftAction.suggest("admin approve", filename, version)),
                     "Suggest approval of the current exact bytes"
             ));
         }
-        if (canApprove && status.changesSuggestionAllowed()) {
+        if (version != null && canApprove && status.changesSuggestionAllowed()) {
             entry.append(Component.space()).append(action(
                     "Changes",
                     NamedTextColor.GOLD,
-                    ClickEvent.suggestCommand("/bookexport admin changes " + filename),
+                    ClickEvent.suggestCommand(DraftAction.suggest("admin changes", filename, version)),
                     "Suggest a changes-requested decision"
             ));
         }
-        if (canPublish && status.publishSuggestionAllowed()) {
+        if (version != null && canPublish && status.publishSuggestionAllowed(strict)) {
             entry.append(Component.space()).append(action(
                     "Publish",
                     NamedTextColor.GREEN,
-                    ClickEvent.suggestCommand("/bookexport admin publish " + filename + " fail"),
-                    "Suggest collision-safe publication; review it, then press Enter"
+                    ClickEvent.suggestCommand(DraftAction.suggest("admin publish", filename, version)
+                            + (status == DraftListStatus.RESTORE_APPROVED ? " replace" : " fail")),
+                    status == DraftListStatus.RESTORE_APPROVED ? "Suggest a backed-up replacement"
+                            : "Suggest collision-safe publication. Review it, then press Enter"
             ));
         }
         return entry.build();
     }
 
     static Component historyEntry(DraftManifest manifest) {
+        return historyEntry(manifest, true);
+    }
+
+    static Component historyEntry(DraftManifest manifest, boolean interactive) {
         String id = manifest.draftId().toString();
         String filename = manifest.publication() == null
                 ? manifest.stagedFilename()
@@ -146,7 +160,7 @@ final class Messages {
         String state = manifest.publicationStatus().key() + "/" + manifest.reviewStatus().key();
         return Component.text()
                 .append(Component.text("- ", NamedTextColor.GRAY))
-                .append(Component.text(id.substring(0, 8), NamedTextColor.AQUA)
+                .append(Component.text(interactive ? id.substring(0, 8) : id, NamedTextColor.AQUA)
                         .clickEvent(ClickEvent.copyToClipboard(id))
                         .hoverEvent(HoverEvent.showText(Component.text(
                                 "Click to copy full manifest ID",
@@ -172,6 +186,10 @@ final class Messages {
     }
 
     static Component recoveryEntry(PublicationRecoveryEntry entry) {
+        return recoveryEntry(entry, true);
+    }
+
+    static Component recoveryEntry(PublicationRecoveryEntry entry, boolean interactive) {
         TextComponent.Builder output = Component.text()
                 .append(Component.text("- ", NamedTextColor.GRAY));
         java.util.UUID transactionId = entry.transactionId();
@@ -179,7 +197,7 @@ final class Messages {
             output.append(Component.text("unreadable", NamedTextColor.RED));
         } else {
             String id = transactionId.toString();
-            output.append(Component.text(id.substring(0, 8), NamedTextColor.AQUA)
+            output.append(Component.text(interactive ? id.substring(0, 8) : id, NamedTextColor.AQUA)
                     .clickEvent(ClickEvent.copyToClipboard(id))
                     .hoverEvent(HoverEvent.showText(Component.text(
                             "Click to copy the complete transaction ID",
@@ -218,15 +236,61 @@ final class Messages {
                         .hoverEvent(HoverEvent.showText(Component.text(hoverText, NamedTextColor.GRAY))));
     }
 
+    static Component stagedReceipt(ExportResult result, WorkflowPolicy labels) {
+        String name = result.path().getFileName().toString();
+        return success(labels.text("staged") + " " + name + " (" + result.pages() + " " + labels.text("pages")
+                + ", " + result.utf8Bytes() + " " + labels.text("bytes") + "). " + labels.text("waiting"))
+                .append(Component.newline())
+                .append(action(labels.text("copy"), NamedTextColor.AQUA, ClickEvent.copyToClipboard(name), name))
+                .append(Component.space())
+                .append(action(labels.text("mine"), NamedTextColor.YELLOW, ClickEvent.runCommand("/bookexport mine"),
+                        labels.text("mine")))
+                .append(Component.space())
+                .append(action(labels.text("details"), NamedTextColor.GRAY,
+                        ClickEvent.copyToClipboard(result.draftId().toString()),
+                        "ID " + result.draftId() + "\nSHA-256 " + result.sha256() + "\nClick to copy ID"));
+    }
+
+    static Component mineEntry(String file, DraftListStatus status, DraftVersion version, WorkflowPolicy labels) {
+        String state = switch (status) {
+            case UNREVIEWED -> labels.text("waiting");
+            case APPROVED -> labels.text("approved");
+            case CHANGES_REQUESTED -> labels.text("changes");
+            case CONTENT_CHANGED -> labels.text("changed");
+            case SUPERSEDED -> labels.text("superseded");
+            default -> status.label();
+        };
+        Component row = copyableFilename(file, labels.text("copy"))
+                .append(Component.text(" [" + state + "]", statusColor(status)));
+        if (version != null && (status == DraftListStatus.UNREVIEWED || status == DraftListStatus.APPROVED
+                || status == DraftListStatus.CHANGES_REQUESTED)) {
+            row = row.append(Component.space()).append(action(labels.text("revise"), NamedTextColor.YELLOW,
+                    ClickEvent.suggestCommand(DraftAction.suggest("revise", file, version)),
+                    "Hold your updated book and confirm the suggested command"));
+        }
+        return row;
+    }
+
+    static Component navigation(ListPage page, String prefix) {
+        Component previous = page.hasPrevious()
+                ? action("← Previous", NamedTextColor.YELLOW, ClickEvent.runCommand(prefix + page.previousPage()), "Previous")
+                : Component.empty();
+        Component next = page.hasNext()
+                ? action("Next →", NamedTextColor.YELLOW, ClickEvent.runCommand(prefix + page.nextPage()), "Next")
+                : Component.empty();
+        return pageNavigation(page, previous, next);
+    }
+
     private static Component copyableFilename(String filename, String hoverText) {
         return Component.text(filename, NamedTextColor.AQUA)
                 .clickEvent(ClickEvent.copyToClipboard(filename))
                 .hoverEvent(HoverEvent.showText(Component.text(hoverText, NamedTextColor.GRAY)));
     }
 
-    private static Component statusBadge(DraftListStatus status) {
+    private static Component statusBadge(DraftListStatus status, boolean strict) {
         return Component.text('[' + status.label() + ']', statusColor(status))
-                .hoverEvent(HoverEvent.showText(Component.text(statusHover(status), NamedTextColor.GRAY)));
+                .hoverEvent(HoverEvent.showText(Component.text(strict && status.publishSuggestionAllowed() && !status.publishSuggestionAllowed(true)
+                        ? "Explicit approval required before publication" : statusHover(status), NamedTextColor.GRAY)));
     }
 
     private static Component action(
@@ -292,17 +356,23 @@ final class Messages {
 
     private static NamedTextColor statusColor(DraftListStatus status) {
         return switch (status) {
-            case APPROVED -> NamedTextColor.GREEN;
-            case UNREVIEWED -> NamedTextColor.YELLOW;
+            case APPROVED, RESTORE_APPROVED -> NamedTextColor.GREEN;
+            case UNREVIEWED, RESTORE_PENDING, IMPLICITLY_APPROVED -> NamedTextColor.YELLOW;
+            case SUPERSEDED -> NamedTextColor.GRAY;
             case LEGACY_UNTRACKED -> NamedTextColor.AQUA;
             case CHANGES_REQUESTED, PUBLICATION_PENDING -> NamedTextColor.GOLD;
-            case CONTENT_CHANGED, ASSOCIATION_MISMATCH, DRAFT_MISSING, CORRUPT -> NamedTextColor.RED;
+            case CONTENT_CHANGED, RESTORE_CHANGED, ASSOCIATION_MISMATCH, DRAFT_MISSING, CORRUPT -> NamedTextColor.RED;
         };
     }
 
     private static String statusHover(DraftListStatus status) {
         return switch (status) {
             case UNREVIEWED -> "Managed draft; explicit approval is recommended but not required";
+            case IMPLICITLY_APPROVED -> "Approved implicitly by a publisher";
+            case SUPERSEDED -> "A newer revision exists. Review the latest draft.";
+            case RESTORE_APPROVED -> "Only backed-up replacement is allowed";
+            case RESTORE_PENDING -> "Review and explicitly approve this historical copy";
+            case RESTORE_CHANGED -> "Historical copy differs from its verified source. Do not publish.";
             case APPROVED -> "Current bytes match the explicitly approved SHA-256";
             case CHANGES_REQUESTED -> "Publication is blocked until the current bytes are approved";
             case CONTENT_CHANGED -> "Current bytes changed; review and approve them before publishing";

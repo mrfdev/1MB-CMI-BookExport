@@ -153,6 +153,20 @@ public final class ExportBookPlugin extends JavaPlugin {
         }
     }
 
+    void validateRuntimeSettings(CommandSender sender, String permission) {
+        Path folder = getDataFolder().toPath();
+        Logger logger = getLogger();
+        enqueue(sender, permission, null, () -> WorkflowRuntime.validate(folder, logger), candidate ->
+                sender.sendMessage(Messages.success("Configuration validated. No settings applied or files written. "
+                        + "Workflow " + candidate.workflowMode().key() + ", strict approval " + candidate.strictApproval()
+                        + ". Reload performs final write probes.")), failure -> {
+            String detail = failure instanceof IllegalArgumentException || failure instanceof java.io.IOException
+                    ? failure.getMessage() : "Check the server log.";
+            sender.sendMessage(Messages.error("Validation failed. " + detail));
+            logger.warning("Configuration validation failed. " + detail);
+        });
+    }
+
     void reloadRuntimeSettings(CommandSender sender, String permission) {
         Path folder = getDataFolder().toPath();
         Logger logger = getLogger();

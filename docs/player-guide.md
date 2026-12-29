@@ -12,19 +12,18 @@ plugin provides and see the commands available to them.
 
 ## How Players Use It
 
-1. Write the content in a written book or book and quill.
-2. Hold the book in your **main hand**.
-3. Use `/bookexport stage [title]` to create a draft. A book and quill needs an
-   explicit title; a signed written book can use its signed title.
-4. Send the reviewing staff member the filename from your staging confirmation.
-   You can also copy the manifest ID from the confirmation to identify the draft.
-5. Wait for staff to review and publish it. Staging by itself does not make the
-   text live.
-6. After publication and a CMI refresh, the text can be opened through the CMI
-   command chosen by staff.
+1. Hold a signed book or book and quill in your **main hand**.
+2. Try `/bexport preview` for a signed book or `/bexport preview Server Rules`
+   for a book and quill. Check the proposed name, pages, size and any markup warnings.
+3. Click **Stage** and press Enter with the right book still in hand. You can also
+   type `/bexport stage` or `/bexport stage Server Rules` directly.
+4. Click **Copy filename** and send that exact name to the reviewer. An existing
+   name can add a suffix such as `_1`. Hover over **Details** for the draft ID and
+   checksum, or click it to copy the ID.
+5. Click **My drafts** or run `/bexport mine` to check the review status. Staff
+   publish approved work and refresh CMI separately.
 
-BookExport reads the held book; it does not consume it or remove it from your
-inventory.
+BookExport leaves the book in your inventory. Staging never changes live text.
 
 ## Available Features
 
@@ -32,7 +31,7 @@ inventory.
 - Keep Minecraft page order, explicit line breaks, blank lines, Unicode text,
   colors, and decorations supported by the configured output profile.
 - Stage a draft for review without immediately changing the live CMI text.
-- Preview the proposed filename and size when staff grant diagnostic access.
+- Preview a draft and follow its status without staff diagnostic access.
 - Protect existing published names with safe collision choices controlled by
   administrators.
 - Preserve placeholder-looking text for CMI to resolve for the eventual viewer.
@@ -40,17 +39,22 @@ inventory.
 
 ## Quick Start
 
-- Run `/bookexport info` for the introduction, installed version/build, useful
-  starting commands, and a clickable link to this guide.
-- Run `/bookexport help` to see only the commands your permissions allow.
-- If you are a trusted author, hold the book in your main hand and run
-  `/bookexport stage My Title`.
-- A signed book can use `/bookexport stage` without a custom title.
-- Staff can use `/bookexport list staged` to find drafts awaiting review.
+For a signed book, use `/bexport preview`, then **Stage**. If your book has
+no signed title, ask staff for custom-title access and add a name after
+`preview`. Brackets in command help mark arguments. Leave the brackets out.
 
-Using the explicit `stage` command is the clearest authoring route because it
-always creates a draft, even on a server retaining an older direct-export
-configuration.
+### When staff request changes
+
+Hold the updated book and open `/bexport mine`. Click **Revise** beside the
+latest draft and confirm the suggested command. You can also type
+`/bexport revise server_rules.txt` using your own filename. BookExport reuses the
+original name, creates a separate draft and reports how the size changed.
+Send the new filename to staff. The previous draft keeps its review record and
+becomes **Superseded**. Staff review the new draft separately.
+
+Your list follows your server account UUID across name changes. It includes
+your own staged books, including older revisions. Published drafts leave this
+list. If a button has gone stale, reopen the list before trying again.
 
 ## Commands
 
@@ -58,9 +62,12 @@ configuration.
 | --- | --- |
 | `/bookexport info` | Shows the introduction, version/build, compatibility, starting commands, and canonical documentation link. |
 | `/bookexport version` | Exact alias for `/bookexport info`. |
-| `/bookexport help` | Shows the commands available to you. |
+| `/bookexport help [command]` | Shows commands available to you or help for one topic. |
+| `/bookexport preview [title]` | Checks what staging the held book would produce without saving a file. |
 | `/bookexport stage [title]` | Always stages the held book for review. A book and quill requires a title. |
-| `/bookexport export [title]` | Uses the server's configured workflow; this normally stages on a current installation. |
+| `/bookexport mine [page]` | Shows your staged drafts and their review status. |
+| `/bookexport revise <staged-file>` | Stages a new version of one of your drafts using the book in your main hand. |
+| `/bookexport export [title]` | Follows the configured workflow. In direct mode it writes to the published folder immediately. |
 | `/bookexport` | Uses a signed book's title and follows the configured workflow. |
 | `/bookexport list staged [page]` | Lists staged drafts when you have staff listing access. |
 | `/bookexport debug preview [title]` | Shows the proposed filename and size with diagnostic access. Using a title also requires custom-title access. |
@@ -76,13 +83,13 @@ Book authoring, custom titles, draft listing, review, and publication default to
 server operators and may be granted only to selected staff or trusted-author
 ranks.
 
-The important author permissions are:
+- `bookexport.stage` allows preview, staging, personal drafts and revisions.
+- `bookexport.export` also allows those actions, plus normal exports that can go
+  straight to the published directory in direct mode.
+- `bookexport.export.custom-title` lets an author supply a title when previewing,
+  staging or exporting. A revision already has a filename.
 
-- `bookexport.export` to process a held book.
-- `bookexport.export.custom-title` to name a book and quill or override a signed
-  title.
-
-Having author access does not automatically grant review or publication access.
+Review and publication of staged drafts require separate staff permissions.
 See the [permission reference](https://github.com/mrfdev/1MB-CMI-BookExport/blob/master/docs/permissions.md) for the complete staff permission
 model.
 
@@ -92,9 +99,9 @@ BookExport itself provides no item, currency, experience, rank, or kit rewards.
 It does not charge money, experience, or items, and it does not consume the held
 book.
 
-BookExport currently adds no per-player cooldown, generated-byte quota, file-count
-quota, or disk quota. Access is controlled through permissions, so trusted authors
-should avoid repeatedly creating unnecessary drafts.
+Staff can set a cooldown between saves, a file size limit and shared storage
+limits. These are off by default. Previewing a book uses no cooldown. Wait for
+the time shown in chat or contact staff if storage is full.
 
 Minecraft and Paper still enforce book limits:
 
@@ -118,17 +125,15 @@ plugin configuration. Those values are documented in the
 ## Important Notes
 
 - Use the main hand. A supported book in the offhand is not selected.
-- A book and quill has no signed title, so it must be given a permitted custom
-  title in the command.
-- Staging creates a reviewable draft; it does not publish or refresh CMI.
+- Use `stage` for review even if the server allows direct exports.
 - BookExport preserves authored CMI directives, interactive tags, and placeholder
   tokens. These can become active when CMI displays the published result, which is
   why author access is trusted.
 - Generated text preserves visible text formatting, but a plain text file cannot
   retain book click events, hover events, insertion events, selectors, or other
   interactive component behavior.
-- Staff may request changes instead of publishing a draft. Revise the source book
-  or follow the reviewer's instructions before staging a replacement.
+- A markup warning lists counts only. Ask staff to check any unexpected tags
+  before publication. BookExport preserves them in the text.
 - If staff report that a named draft has an interrupted publication under recovery
   review, do not restage or retry it. BookExport preserves the uncertain transaction
   for administrators to reconcile without exposing the book text.

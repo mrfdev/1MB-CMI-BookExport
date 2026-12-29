@@ -49,9 +49,9 @@ record DraftManifest(
         if (origin == DraftOrigin.NATIVE && (sourcePages < 0 || sourceUtf16Units < 0)) {
             throw new IllegalArgumentException("Native manifests require known source counts.");
         }
-        if (origin == DraftOrigin.LEGACY_ADOPTED
+        if (origin != DraftOrigin.NATIVE
                 && (!bookAuthor.isEmpty() || sourcePages != -1 || sourceUtf16Units != -1)) {
-            throw new IllegalArgumentException("Adopted legacy manifests require explicitly unknown source metadata.");
+            throw new IllegalArgumentException("Non-native drafts require explicitly unknown source metadata.");
         }
         Objects.requireNonNull(contentFingerprint, "contentFingerprint");
         intendedFilename = plainTextFilename(intendedFilename, "intendedFilename");
@@ -83,6 +83,17 @@ record DraftManifest(
         if (publicationStatus == DraftPublicationStatus.PUBLISHED_ARCHIVE_PENDING
                 && publication.archiveFilename() != null) {
             throw new IllegalArgumentException("Archive-pending manifests may not claim an archive filename.");
+        }
+        if (origin == DraftOrigin.RESTORED) {
+            if (!intendedFilename.equals(stagedFilename)
+                    || (reviewDecision != null && (reviewDecision.implicit()
+                    || !reviewDecision.fingerprint().equals(contentFingerprint)))) {
+                throw new IllegalArgumentException("Restores require the original filename and exact, explicit review.");
+            }
+            if (publication != null && (publication.collisionMode() != PublishCollisionMode.REPLACE_WITH_BACKUP
+                    || !publication.publishedFilename().equalsIgnoreCase(stagedFilename))) {
+                throw new IllegalArgumentException("Restores require a backed-up replacement of the original target.");
+            }
         }
     }
 
