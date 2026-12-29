@@ -1,6 +1,6 @@
 # BookExport roadmap
 
-The next-version worktree combines the planned maintenance, author and publishing releases in 2.2.0. Checked items describe implemented behavior. See the [verification records](docs/verification/) for what ran on each build.
+BookExport 2.2.0 combines the planned maintenance, author and publishing releases on `master`. See the [verification records](docs/verification/) for what ran on each build.
 
 ## Maintenance and usability
 
@@ -35,11 +35,11 @@ The next-version worktree combines the planned maintenance, author and publishin
 
 ## Merge and push to GitHub
 
-Keep the live server untouched throughout. Retain a complete matching snapshot of the old workflow for rollback.
+The merge did not change the live server. Retain a complete matching snapshot of the old workflow for rollback.
 
-- [ ] Commit the existing build 025 work on `master` before merging. Recheck the working tree against `maintenance/2.0.3` and reuse its commit (`a028ae8`) if it still matches. Preserve any newer edits separately.
-- [ ] Merge `next-version` into `master`. Verify the merged tree against the tested build 026 source and [release record](docs/verification/build-026.md).
-- [ ] Push `master`, `next-version` and `maintenance/2.0.3` to GitHub and verify each remote branch matches its local commit. Keep the maintenance branch available for 2.0.3 fixes.
+- [x] Preserve build 025 on `master` using `a028ae8` after confirming all 122 files matched the saved maintenance commit.
+- [x] Merge `next-version` into `master` in `7f6636b`. The merged source and resources matched the build 026 sources JAR. All three JARs passed the [release checks](docs/verification/build-026.md).
+- [x] Push `master`, `next-version` and `maintenance/2.0.3` to GitHub and verify all three remote commits. Keep `maintenance/2.0.3` available for 2.0.3 fixes.
 
 ## Remaining checks and follow-up
 
