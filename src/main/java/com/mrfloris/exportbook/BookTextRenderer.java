@@ -20,33 +20,55 @@ final class BookTextRenderer {
         }
 
         if (settings.includeBookMetadata()) {
-            appendLine(output, transform("Title: " + valueOr(book.styledTitle(), "Untitled Book"), settings));
-            appendLine(output, transform("Author: " + valueOr(book.styledAuthor(), "Unknown"), settings));
-            appendLine(output, "Exported by: " + playerName);
+            appendMetadata(output, "Title: ", valueOr(book.styledTitle(), "Untitled Book"), settings);
+            appendMetadata(output, "Author: ", valueOr(book.styledAuthor(), "Unknown"), settings);
+            appendMetadata(output, "Exported by: ", playerName, settings);
             appendLine(output, "Exported at: " + DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(exportedAt));
             appendLine(output, "Pages: " + book.pageCount());
             appendLine(output, "UTF-16 units: " + book.utf16Units());
             output.append('\n');
         }
 
+        OutputPolicy options = settings.policy().output();
+        boolean document = settings.colorMode() == ColorMode.PLAIN || settings.colorMode() == ColorMode.MARKDOWN;
+        boolean paginate = settings.pagination() && !(document && settings.paginationMarkup().equalsIgnoreCase("<NextPage>"));
         for (int index = 0; index < book.pages().size(); index++) {
             int pageNumber = index + 1;
-            if (settings.pagination() && (index > 0 || settings.paginationOnFirstPage())) {
+            if (paginate && (index > 0 || settings.paginationOnFirstPage())) {
                 String markup = settings.paginationMarkup()
                         .replace("%pageNumber%", Integer.toString(pageNumber))
                         .replace("%pages%", Integer.toString(book.pageCount()));
-                appendLine(output, transform(markup, settings));
-            } else if (!settings.pagination() && index > 0) {
+                appendLine(output, ColorCodeTransformer.transform(markup, settings.colorMode()));
+                if (index > 0 && !options.pageLabel().isEmpty()) {
+                    appendLine(output, options.pageLabelLine(pageNumber, book.pageCount()));
+                }
+            } else if (!paginate && index > 0) {
                 output.append('\n');
             }
 
-            appendPage(output, transform(book.pages().get(index), settings));
+            String page = BookComponents.render(book, index, settings.colorMode());
+            if (options.trimTrailingLines()) {
+                int end = page.length();
+                while (end > 0 && (page.charAt(end - 1) == '\r' || page.charAt(end - 1) == '\n')) {
+                    end--;
+                }
+                page = page.substring(0, end);
+            }
+            if (page.isEmpty()) {
+                page = options.emptyPage();
+            }
+            appendPage(output, escape(page, settings));
         }
         return output.toString();
     }
 
-    private static String transform(String value, ExportSettings settings) {
-        return ColorCodeTransformer.transform(value, settings.colorMode());
+    private static void appendMetadata(StringBuilder output, String label, String value, ExportSettings settings) {
+        appendLine(output, label + escape(BookComponents.literal(value, settings.colorMode()), settings));
+    }
+
+    private static String escape(String text, ExportSettings settings) {
+        return settings.policy().output().escapeReserved() && settings.colorMode() == ColorMode.CMI
+                ? text.replace('<', '＜').replace('>', '＞') : text;
     }
 
     private static String valueOr(String value, String fallback) {

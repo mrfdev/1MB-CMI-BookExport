@@ -1,6 +1,17 @@
 # BookExport changelog
 
-## BookExport 2.2.0 build 026 · 2026-12-28
+## BookExport 2.3.0 build 036 · 2026-12-29
+
+- Preview, stage or export an offhand book explicitly. See possible name conflicts when allowed to list published files.
+- Add plain text, Markdown, component-based MiniMessage, optional private JSON, CMI page labels and literal-tag escaping.
+- Filter published history by author UUID, UTC date and outcome. Delegate diagnostic sections and restrict player-authored markup separately.
+- Preview a discard or age-based prune. Confirm the exact selection within two minutes to move verified files into private retained storage. No automatic cleanup runs.
+- Keep CMI refresh off by default. A separate permission and setting allow a fixed full reload request after completed CMI publication.
+- Extend Dutch diagnostics, add a reviewed sample configuration, synthetic books and an offline Paper smoke runner.
+- Preserve whitespace around Markdown emphasis and keep typed MiniMessage actions literal. Distinguish generated labels from authored warnings and include source checksums in retention receipts.
+- Verify Paper API `26.4.1.build.91-beta` on Paper 26.4.1 BETA build 91 and compatibility build 90. See [local verification](docs/verification/build-036.md).
+
+## BookExport 2.2.0 build 026 · 2026-12-28 <!-- release-metadata-history -->
 
 - Preview staging, find personal drafts by UUID and submit new revisions while preserving prior decisions. Copy the actual filename from the receipt.
 - Add a staging-only permission, help topics, a filtered inbox, revision comparisons and advisory markup counts. Show full history and recovery IDs in console.

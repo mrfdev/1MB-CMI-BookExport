@@ -1,0 +1,26 @@
+# Reviewed local profile for a new, empty test workflow. Never overwrite an existing config.
+# Publication goes to plugins/BookExport/reviewed-output, outside CMI.
+config-version: 3
+workflow-mode: staged
+staging-directory: staging
+archive-directory: archive
+backup-directory: backups
+exported-books-directory: reviewed-output
+publish-collision-mode: fail
+filename-format: "%title%"
+color-code-handling: cmi
+cmi-directives: [AutoPage]
+cmi-page-label: "Page %pageNumber% of %pages%"
+escape-cmi-tags: true
+restrict-markup: true
+strict-approval: true
+strict-commands: true
+cooldown-seconds: 10
+max-export-bytes: 1048576
+max-files: 1000
+max-storage-bytes: 268435456
+component-sidecar: false
+retention-days: 90
+cmi-refresh: false
+debug-logging: false
+language: en

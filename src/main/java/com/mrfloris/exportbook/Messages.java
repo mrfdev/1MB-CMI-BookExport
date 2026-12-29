@@ -70,11 +70,15 @@ final class Messages {
     }
 
     static Component historyNavigation(ListPage listPage) {
+        return historyNavigation(listPage, "");
+    }
+
+    static Component historyNavigation(ListPage listPage, String filters) {
         Component previous = listPage.hasPrevious()
-                ? historyPageButton("← Previous", listPage.previousPage())
+                ? historyPageButton("← Previous", listPage.previousPage(), filters)
                 : Component.text("[← Previous]", NamedTextColor.DARK_GRAY);
         Component next = listPage.hasNext()
-                ? historyPageButton("Next →", listPage.nextPage())
+                ? historyPageButton("Next →", listPage.nextPage(), filters)
                 : Component.text("[Next →]", NamedTextColor.DARK_GRAY);
         return pageNavigation(listPage, previous, next);
     }
@@ -324,9 +328,9 @@ final class Messages {
                 .hoverEvent(HoverEvent.showText(Component.text("Open list page " + page, NamedTextColor.GRAY)));
     }
 
-    private static Component historyPageButton(String label, int page) {
+    private static Component historyPageButton(String label, int page, String filters) {
         return Component.text('[' + label + ']', NamedTextColor.AQUA)
-                .clickEvent(ClickEvent.runCommand("/bookexport admin history " + page))
+                .clickEvent(ClickEvent.runCommand("/bookexport admin history " + page + filters))
                 .hoverEvent(HoverEvent.showText(Component.text(
                         "Open history page " + page,
                         NamedTextColor.GRAY

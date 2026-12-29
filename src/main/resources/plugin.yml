@@ -9,7 +9,7 @@ description: Stages and publishes Minecraft books as UTF-8 text files, with a CM
 # The Paper BasicCommand and its bexport alias are registered in onEnable.
 permissions:
   bookexport.admin:
-    description: Grants all non-replacing BookExport administration and export capabilities.
+    description: Grants ordinary administration and export capabilities without replacement or retention actions.
     default: op
     children:
       bookexport.export: true
@@ -100,6 +100,52 @@ permissions:
   bookexport.admin.debug:
     description: Allows viewing BookExport runtime and held-book diagnostics.
     default: op
+    children:
+      bookexport.admin.debug.runtime: true
+      bookexport.admin.debug.book: true
+      bookexport.admin.debug.cmi: true
+      bookexport.admin.debug.workflow: true
+      bookexport.admin.debug.preview: true
+
+  bookexport.admin.debug.runtime:
+    description: Allows the runtime diagnostic only.
+    default: false
+
+  bookexport.admin.debug.book:
+    description: Allows the book diagnostic only.
+    default: false
+
+  bookexport.admin.debug.cmi:
+    description: Allows the cmi diagnostic only.
+    default: false
+
+  bookexport.admin.debug.workflow:
+    description: Allows the workflow diagnostic only.
+    default: false
+
+  bookexport.admin.debug.preview:
+    description: Allows the preview diagnostic only.
+    default: false
+
+  bookexport.admin.discard:
+    description: Quarantine an unlinked, verified staged draft after confirmation.
+    default: false
+
+  bookexport.admin.prune:
+    description: Quarantine eligible finalized history after confirmation.
+    default: false
+
+  bookexport.admin.refresh:
+    description: Request the configured CMI refresh after a completed publication.
+    default: false
+
+  bookexport.export.cmi-markup:
+    description: Submit CMI tags while markup restrictions are enabled.
+    default: false
+
+  bookexport.export.placeholder-markup:
+    description: Submit placeholders while markup restrictions are enabled.
+    default: false
 
   exportbook.command:
     description: Legacy alias for bookexport.admin.

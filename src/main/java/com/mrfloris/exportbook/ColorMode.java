@@ -9,7 +9,9 @@ enum ColorMode {
     LEGACY,
     STRIP,
     CMI,
-    MINI;
+    MINI,
+    PLAIN,
+    MARKDOWN;
 
     static Optional<ColorMode> parse(String value) {
         if (value == null || value.isBlank()) {

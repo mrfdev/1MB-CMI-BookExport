@@ -113,7 +113,7 @@ final class ColorCodeTransformer {
 
     private static void appendHex(StringBuilder output, String hex, ColorMode mode) {
         switch (mode) {
-            case STRIP -> {
+            case STRIP, PLAIN, MARKDOWN -> {
                 // Intentionally omit color codes.
             }
             case LEGACY -> appendLegacyHex(output, hex);
@@ -132,7 +132,7 @@ final class ColorCodeTransformer {
 
     private static void appendDecoration(StringBuilder output, char code, ColorMode mode) {
         switch (mode) {
-            case STRIP -> {
+            case STRIP, PLAIN, MARKDOWN -> {
                 // Intentionally omit decorations and reset.
             }
             case LEGACY, CMI -> output.append('&').append(code);

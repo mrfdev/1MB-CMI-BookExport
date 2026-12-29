@@ -5,8 +5,7 @@ permission inheritance. Permission providers such as LuckPerms can grant narrow
 roles or explicitly deny a child permission.
 
 `bookexport.info` and `bookexport.help` default to everyone. Normal export and
-administration default to operators. Stage-only access and replacement each
-default to false.
+administration default to operators. Stage-only access, markup exceptions, replacement, retention and CMI refresh default to false.
 
 **For authors who always need review**, grant `bookexport.stage` and, for books
 and quills, `bookexport.export.custom-title`. Check that they do not inherit
@@ -22,7 +21,7 @@ nickname or infer a UUID from the name.
 
 | Permission | Default | Purpose |
 | --- | --- | --- |
-| `bookexport.admin` | Operator | Grant every documented non-replacing capability, including export, custom titles, information/help, all list scopes, review decisions, publication history, read-only recovery inspection, non-replacing publication, reload, and diagnostics. |
+| `bookexport.admin` | Operator | Grant ordinary export, review, publication, listing, recovery inspection, reload and diagnostic permissions. See the exclusions below. |
 | `bookexport.stage` | False | Allow `stage`, `preview`, `mine` and `revise`. This grant alone cannot export directly. |
 | `bookexport.export` | Operator | Allow the four author actions plus normal exports, including immediate publication in direct mode. |
 | `bookexport.export.custom-title` | Operator | Supply a book-and-quill title or override a signed book title. |
@@ -41,6 +40,23 @@ nickname or infer a UUID from the name.
 | `bookexport.admin.recovery` | Operator | List and inspect content-free crash-journal metadata and checksum reconciliation. It cannot mutate or recover files. |
 | `bookexport.admin.reload` | Operator | Check a candidate configuration with `admin validate` and apply it with `reload`. |
 | `bookexport.admin.debug` | Operator | View runtime, workflow, CMI, held-book, and no-write preview diagnostics. |
+| `bookexport.export.cmi-markup` | False | Submit potential CMI directives, images or tags when markup restrictions are enabled. |
+| `bookexport.export.placeholder-markup` | False | Submit potential placeholder syntax when markup restrictions are enabled. |
+| `bookexport.admin.discard` | False | Preview and confirm retention of a single native draft. Filename suggestions require staged-list access too. |
+| `bookexport.admin.prune` | False | Preview and confirm retention of an old finalized publication bundle. ID suggestions require history access too. |
+| `bookexport.admin.refresh` | False | Request a full reload of CMI after a completed publication when enabled in configuration. |
+
+Each diagnostic section checks its own effective permission. The parent
+`bookexport.admin.debug` grants all five. Each child defaults to false when
+not inherited.
+
+| Child node | Scope |
+| --- | --- |
+| `bookexport.admin.debug.runtime` | Runtime, version, destination health and last failure |
+| `bookexport.admin.debug.book` | Main-hand book statistics |
+| `bookexport.admin.debug.cmi` | Detected plugins, output path, header and page marker |
+| `bookexport.admin.debug.workflow` | Workflow paths, counts and integrity |
+| `bookexport.admin.debug.preview` | Main-hand export diagnostics without saving. A supplied title still requires custom-title access. |
 
 ## Master Permission Boundaries
 
@@ -65,7 +81,7 @@ nickname or infer a UUID from the name.
 
 The master omits `bookexport.stage` because `bookexport.export` already allows
 the four author actions. Either grant works independently. Deny or remove both
-to disable authoring. The master also omits `bookexport.admin.replace`. A sender
+to disable authoring. The master also omits both markup grants, discard, prune, refresh and `bookexport.admin.replace`. A sender
 needs both publish and replace to stage a restore or replace a live file.
 Granting replacement alone does not grant listing, review, approval or publication.
 
@@ -126,7 +142,7 @@ default to false.
 
 | Legacy permission | Grants |
 | --- | --- |
-| `exportbook.command` | `bookexport.admin`, meaning every non-replacing master capability but not `bookexport.admin.replace` |
+| `exportbook.command` | `bookexport.admin`, with the same exclusions as the current master |
 | `exportbook.export` | `bookexport.export` and `bookexport.export.custom-title` |
 | `exportbook.list` | `bookexport.admin.list` for published listing only |
 | `exportbook.help` | `bookexport.help` |

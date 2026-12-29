@@ -156,6 +156,15 @@ record ExportSettings(
             cmiHeader = "<AutoPage>";
         }
 
+        if (config.contains("cmi-directives", true)) {
+            cmiHeader = OutputPolicy.header(config);
+        }
+        if (!policy.output().pageLabel().isEmpty() && (colorMode != ColorMode.CMI
+                || !config.getBoolean("pagination", true) || !paginationMarkup.equalsIgnoreCase("<NextPage>")
+                || !cmiHeader.contains("<AutoPage>") || config.getBoolean("pagination-on-first-page", false))) {
+            throw new IllegalArgumentException("CMI page labels require AutoPage with NextPage between pages.");
+        }
+
         int configuredListPageSize = config.getInt("list-page-size", 10);
         int listPageSize = clamp(configuredListPageSize, 1, MAXIMUM_LIST_PAGE_SIZE);
         if (listPageSize != configuredListPageSize) {

@@ -48,7 +48,11 @@ final class BookExportCommand implements BasicCommand {
     private static final String HISTORY = "bookexport.admin.history";
     private static final String RECOVERY = "bookexport.admin.recovery";
     private static final String RELOAD = "bookexport.admin.reload";
-    private static final String DEBUG = "bookexport.admin.debug";
+    private static final String DEBUG = "bookexport.admin.debug.";
+    private static final List<String> DEBUG_SECTIONS = List.of("runtime", "book", "cmi", "workflow", "preview");
+    private static final String DISCARD = "bookexport.admin.discard";
+    private static final String PRUNE = "bookexport.admin.prune";
+    private static final String REFRESH = "bookexport.admin.refresh";
 
     private final ExportBookPlugin plugin;
     private final ReviewSelections selections = new ReviewSelections();
@@ -61,26 +65,26 @@ final class BookExportCommand implements BasicCommand {
     public void execute(CommandSourceStack source, String[] args) {
         CommandSender sender = source.getSender();
         if (!plugin.ready()) {
-            sender.sendMessage(Messages.error("BookExport is still starting. Please try again shortly."));
+            sender.sendMessage(plugin.error("BookExport is still starting. Please try again shortly."));
             return;
         }
         try {
             route(sender, args);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
         }
     }
 
     private boolean route(CommandSender sender, String[] args) {
         if (args.length == 0) {
-            return export(sender, null, false);
+            return export(sender, new AuthorRequest(false, null), false);
         }
 
         String subcommand = args[0].toLowerCase(Locale.ROOT);
         return switch (rootRoute(subcommand)) {
-            case EXPORT -> export(sender, join(args, 1), false);
-            case STAGE -> export(sender, join(args, 1), true);
-            case PREVIEW -> authorPreview(sender, join(args, 1));
+            case EXPORT -> export(sender, AuthorRequest.parse(args), false);
+            case STAGE -> export(sender, AuthorRequest.parse(args), true);
+            case PREVIEW -> authorPreview(sender, AuthorRequest.parse(args));
             case MINE -> drafts(sender, args, true);
             case REVISE -> revise(sender, args);
             case INFO -> args.length == 1
@@ -98,7 +102,7 @@ final class BookExportCommand implements BasicCommand {
                     : usageError(sender, "Usage: /bookexport reload");
             case LEGACY_TITLE -> plugin.settings().policy().strictCommands()
                     ? usageError(sender, "Unknown command. Use /bookexport help or /bookexport stage My Title.")
-                    : export(sender, String.join(" ", args), false);
+                    : export(sender, new AuthorRequest(false, String.join(" ", args)), false);
         };
     }
 
@@ -132,13 +136,22 @@ final class BookExportCommand implements BasicCommand {
         return sender instanceof Player player ? player.getUniqueId().toString() : "console:" + sender.getName();
     }
 
-    private boolean export(CommandSender sender, String requestedTitle, boolean forceStage) {
+    private static BookSnapshot held(Player player, boolean offhand) throws BookExportException {
+        ItemStack item = offhand ? player.getInventory().getItemInOffHand() : player.getInventory().getItemInMainHand();
+        if (offhand && !BookSnapshotReader.isSupportedBook(item)) {
+            throw new BookExportException("Hold a written book or book and quill in your offhand.");
+        }
+        return BookSnapshotReader.capture(item);
+    }
+
+    private boolean export(CommandSender sender, AuthorRequest request, boolean forceStage) {
+        String requestedTitle = request.title();
         String permission = forceStage ? authorPermission(sender) : EXPORT;
         if (!require(sender, permission, forceStage ? "stage books" : "export books")) {
             return true;
         }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.error("Only a player can export a held book."));
+            sender.sendMessage(plugin.error("Only a player can export a held book."));
             return true;
         }
         if (requestedTitle != null && !requestedTitle.isBlank()
@@ -147,13 +160,13 @@ final class BookExportCommand implements BasicCommand {
         }
 
         try {
-            BookSnapshot book = BookSnapshotReader.capture(player.getInventory().getItemInMainHand());
+            BookSnapshot book = held(player, request.offhand());
             DraftManifest.Actor author = actor(player);
             String extra = requestedTitle == null || requestedTitle.isBlank() ? null : CUSTOM_TITLE;
             if (missingTitle(player, book, requestedTitle)) {
                 return true;
             }
-            plugin.change(sender, permission, extra, exporter -> {
+            plugin.changeBook(sender, permission, extra, book, exporter -> {
                 ExportPreview preview = exporter.preview(book, author, requestedTitle, forceStage);
                 return exporter.write(preview, author, forceStage);
             }, result -> {
@@ -162,7 +175,7 @@ final class BookExportCommand implements BasicCommand {
             });
         } catch (BookExportException exception) {
             plugin.recordFailure(exception.getMessage());
-            player.sendMessage(Messages.error(exception.getMessage()));
+            player.sendMessage(plugin.error(exception.getMessage()));
         }
         return true;
     }
@@ -194,7 +207,8 @@ final class BookExportCommand implements BasicCommand {
         return true;
     }
 
-    private boolean authorPreview(CommandSender sender, String title) {
+    private boolean authorPreview(CommandSender sender, AuthorRequest request) {
+        String title = request.title();
         String permission = authorPermission(sender);
         if (!require(sender, permission, "preview a draft")) {
             return true;
@@ -206,13 +220,18 @@ final class BookExportCommand implements BasicCommand {
             return true;
         }
         try {
-            BookSnapshot book = BookSnapshotReader.capture(player.getInventory().getItemInMainHand());
+            BookSnapshot book = held(player, request.offhand());
             if (missingTitle(player, book, title)) {
                 return true;
             }
             DraftManifest.Actor author = actor(player);
-            plugin.query(sender, permission, title == null ? null : CUSTOM_TITLE, exporter ->
-                    new PreviewDetails(exporter.preview(book, author, title, true), MarkupWarnings.scan(book)), result -> {
+            boolean canList = sender.hasPermission(LIST_PUBLISHED);
+            plugin.query(sender, permission, title == null ? null : CUSTOM_TITLE, exporter -> {
+                ExportPreview preview = exporter.preview(book, author, title, true);
+                boolean duplicate = canList && exporter.listFiles(FileScope.PUBLISHED).stream()
+                        .anyMatch(name -> name.equalsIgnoreCase(preview.filenameBase() + ".txt"));
+                return new PreviewDetails(preview, MarkupWarnings.scan(book), duplicate);
+            }, result -> {
                 ExportPreview preview = result.preview();
                 WorkflowPolicy labels = plugin.settings().policy();
                 sender.sendMessage(Messages.header(labels.text("preview")));
@@ -221,16 +240,21 @@ final class BookExportCommand implements BasicCommand {
                                 + preview.utf8Bytes() + " " + labels.text("bytes")));
                 showWarnings(sender, result.markup());
                 sender.sendMessage(Messages.suggest("[" + labels.text("stage") + "]",
-                        "/bookexport stage" + (title == null ? "" : " " + title),
-                        "Stage the book in your main hand. The filename may gain a suffix."));
+                        request.stageSuggestion(), request.offhand()
+                                ? "Stage the book in your offhand. The filename may gain a suffix."
+                                : "Stage the book in your main hand. The filename may gain a suffix."));
+                if (result.duplicate() && sender.hasPermission(LIST_PUBLISHED)) {
+                    sender.sendMessage(Messages.warning("A published name already matches, ignoring case. "
+                            + "Use a different title or ask staff to review the collision."));
+                }
             });
         } catch (BookExportException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
         }
         return true;
     }
 
-    private record PreviewDetails(ExportPreview preview, MarkupWarnings markup) { }
+    private record PreviewDetails(ExportPreview preview, MarkupWarnings markup, boolean duplicate) { }
 
     private static void showWarnings(CommandSender sender, MarkupWarnings warnings) {
         if (warnings.total() > 0) {
@@ -304,14 +328,14 @@ final class BookExportCommand implements BasicCommand {
         try {
             BookSnapshot book = BookSnapshotReader.capture(player.getInventory().getItemInMainHand());
             DraftManifest.Actor author = actor(player);
-            plugin.change(sender, permission, null,
+            plugin.changeBook(sender, permission, null, book,
                     exporter -> exporter.revise(filename, book, author, action.expected()), result -> {
                 plugin.clearLastFailure();
                 sendExportResult(player, result.export());
                 sender.sendMessage(Messages.info("Revision", delta(result.revision())));
             });
         } catch (BookExportException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
         }
         return true;
     }
@@ -471,7 +495,7 @@ final class BookExportCommand implements BasicCommand {
                 command += switch (topic) {
                     case "mine" -> " [page]";
                     case "revise" -> " <staged-file>";
-                    default -> title;
+                    default -> " [--offhand]" + title;
                 };
                 description = switch (topic) {
                     case "mine" -> "Only drafts staged by your server UUID are shown. Click a filename to copy it.";
@@ -482,7 +506,7 @@ final class BookExportCommand implements BasicCommand {
             }
             case "export" -> {
                 permission = EXPORT;
-                command += title;
+                command += " [--offhand]" + title;
                 description = "Uses your signed title by default. This server " + mode + ".";
             }
             case "list", "admin list" -> {
@@ -513,6 +537,12 @@ final class BookExportCommand implements BasicCommand {
                 description = "Preview first. The fail mode stops at a collision. Unique picks a free name."
                         + (sender.hasPermission(REPLACE) ? " Replace backs up the old file." : "");
             }
+            case "admin discard", "discard", "admin prune", "prune" -> {
+                boolean prune = topic.endsWith("prune");
+                permission = prune ? PRUNE : DISCARD;
+                command = "/bookexport admin " + (prune ? "prune <manifest-id>" : "discard <staged-file>");
+                description = "Preview the retained copy. Confirm within two minutes to remove the active files.";
+            }
             case "admin restore", "restore" -> {
                 if (!sender.hasPermission(REPLACE)) {
                     return usageError(sender, "This help topic is unavailable.");
@@ -530,7 +560,8 @@ final class BookExportCommand implements BasicCommand {
                 boolean history = topic.endsWith("history");
                 permission = history ? HISTORY : RECOVERY;
                 command = "/bookexport admin " + (history ? "history" : "recovery list") + " [page]";
-                description = "Use Show with the complete ID to inspect a record. This is read-only.";
+                description = history ? "Filter by player=<server UUID>, since=YYYY-MM-DD, until=YYYY-MM-DD or outcome=<state>."
+                        : "Use Show with the complete ID to inspect a record. This is read-only.";
             }
             case "status", "admin", "admin status" -> {
                 if (topic.equals("admin") && hasAnyAdminPermission(sender)) {
@@ -540,8 +571,10 @@ final class BookExportCommand implements BasicCommand {
                 description = "Check configuration, paths, draft health and recovery counts.";
             }
             case "debug", "admin debug" -> {
-                permission = DEBUG;
-                command += " [runtime|book|cmi|workflow|preview]";
+                List<String> sections = debugOptions(sender);
+                if (sections.isEmpty()) return usageError(sender, "This help topic is unavailable.");
+                permission = DEBUG + sections.getFirst();
+                command += " [" + String.join("|", sections) + "]";
                 description = "Inspect diagnostic metadata without logging page content.";
             }
             case "info", "version" -> {
@@ -567,12 +600,15 @@ final class BookExportCommand implements BasicCommand {
     }
 
     private boolean showHelp(CommandSender sender) {
-        if (!require(sender, HELP, "view help")) {
-            return true;
-        }
+        if (!require(sender, HELP, "view help")) return true;
+        return showHelp(sender, plugin.settings().workflowMode());
+    }
+
+    static boolean showHelp(CommandSender sender, WorkflowMode workflow) {
+        if (!sender.hasPermission(HELP)) return true;
         sender.sendMessage(Messages.header("BookExport commands"));
         if (sender.hasPermission(EXPORT)) {
-            String normalAction = plugin.settings().workflowMode() == WorkflowMode.STAGED
+            String normalAction = workflow == WorkflowMode.STAGED
                     ? "stage the held book for review"
                     : "export the held book directly (compatibility mode)";
             sender.sendMessage(Messages.command("/bookexport", normalAction));
@@ -606,6 +642,12 @@ final class BookExportCommand implements BasicCommand {
                         "stage verified history for approval and backed-up replacement"));
             }
         }
+        if (sender.hasPermission(DISCARD)) {
+            sender.sendMessage(Messages.command("/bookexport admin discard <staged-file>", "preview draft removal"));
+        }
+        if (sender.hasPermission(PRUNE)) {
+            sender.sendMessage(Messages.command("/bookexport admin prune <manifest-id>", "preview history retention"));
+        }
         if (sender.hasPermission(RELOAD)) {
             sender.sendMessage(Messages.command("/bookexport admin validate", "check config.yml without applying it"));
         }
@@ -634,7 +676,7 @@ final class BookExportCommand implements BasicCommand {
         if (sender.hasPermission(HISTORY)) {
             sender.sendMessage(Messages.command(
                     "/bookexport admin history [page]",
-                    "list content-free manifest records"
+                    "filter by player UUID, UTC date or outcome"
             ));
             sender.sendMessage(Messages.command(
                     "/bookexport admin history show <manifest-id>",
@@ -654,16 +696,16 @@ final class BookExportCommand implements BasicCommand {
         if (sender.hasPermission(RELOAD)) {
             sender.sendMessage(Messages.command("/bookexport reload", "reload and validate config.yml"));
         }
-        if (sender.hasPermission(DEBUG)) {
+        if (!debugOptions(sender).isEmpty()) {
             sender.sendMessage(Messages.command(
-                    "/bookexport debug [runtime|book|cmi|workflow|preview [title]]",
+                    "/bookexport debug [" + String.join("|", debugOptions(sender)) + "]",
                     "show read-only diagnostics"
             ));
         }
         return true;
     }
 
-    private void showListHelp(CommandSender sender) {
+    private static void showListHelp(CommandSender sender) {
         if (sender.hasPermission(LIST_PUBLISHED)) {
             sender.sendMessage(Messages.command("/bookexport list [page]", "list published CMI text files"));
         }
@@ -694,6 +736,7 @@ final class BookExportCommand implements BasicCommand {
             case "inbox" -> drafts(sender, args, false);
             case "preview" -> publicationPreview(sender, args);
             case "restore" -> restore(sender, args);
+            case "discard", "prune" -> retention(sender, args);
             case "validate" -> validate(sender, args);
             case "approve" -> approve(sender, args);
             case "changes" -> requestChanges(sender, args);
@@ -705,9 +748,9 @@ final class BookExportCommand implements BasicCommand {
                     : usageError(sender, "Usage: /bookexport admin reload");
             case "debug" -> debug(sender, args, 2);
             default -> {
-                sender.sendMessage(Messages.error(
+                sender.sendMessage(plugin.error(
                         "Usage: /bookexport admin "
-                                + "[status|list|inbox|review|revisions|approve|changes|preview|publish|restore|history|recovery|validate|reload|debug]"
+                                + "[status|list|inbox|review|revisions|approve|changes|preview|publish|restore|discard|prune|history|recovery|validate|reload|debug]"
                 ));
                 yield true;
             }
@@ -722,57 +765,66 @@ final class BookExportCommand implements BasicCommand {
         return true;
     }
 
+    private String label(String key) {
+        return plugin.settings().policy().translate(key);
+    }
+
     private void sendAdminStatus(CommandSender sender, WorkflowStatus status) {
         ExportSettings settings = plugin.settings();
-        sender.sendMessage(Messages.header("BookExport admin status"));
-        sender.sendMessage(Messages.info("Version", plugin.buildInfo().version()));
-        sender.sendMessage(Messages.info("Build", plugin.buildInfo().buildNumber()));
-        sender.sendMessage(Messages.info("Artifact", plugin.buildInfo().artifactFileName()));
-        sender.sendMessage(Messages.info("Java target", plugin.buildInfo().javaTarget()));
+        sender.sendMessage(Messages.header(label("BookExport admin status")));
+        sender.sendMessage(Messages.info(label("Version"), plugin.buildInfo().version()));
+        sender.sendMessage(Messages.info(label("Build"), plugin.buildInfo().buildNumber()));
+        sender.sendMessage(Messages.info(label("Artifact"), plugin.buildInfo().artifactFileName()));
+        sender.sendMessage(Messages.info(label("Java target"), plugin.buildInfo().javaTarget()));
         sender.sendMessage(Messages.info(
-                "Paper target",
+                label("Paper target"),
                 plugin.buildInfo().paperTarget() + ' ' + plugin.buildInfo().paperChannel().toLowerCase(Locale.ROOT)
                         + " build " + plugin.buildInfo().paperBuild()
         ));
-        sender.sendMessage(Messages.info("Paper API", plugin.buildInfo().paperApiVersion()));
-        sender.sendMessage(Messages.info("Config", settings.configVersion()
+        sender.sendMessage(Messages.info(label("Paper API"), plugin.buildInfo().paperApiVersion()));
+        sender.sendMessage(Messages.info(label("Config"), settings.configVersion()
                 + (settings.directCompatibilityMode() ? " (direct compatibility mode)" : " (current)")));
-        sender.sendMessage(Messages.info("Workflow mode", settings.workflowMode().key()));
-        sender.sendMessage(Messages.info("Publish collision default", settings.publishCollisionMode().key()));
+        sender.sendMessage(Messages.info(label("Workflow mode"), settings.workflowMode().key()));
+        sender.sendMessage(Messages.info(label("Publish collision default"), settings.publishCollisionMode().key()));
         showWorkflowHealth(sender, status);
-        sender.sendMessage(Messages.info("Output profile", settings.colorMode().name().toLowerCase(Locale.ROOT)));
-        sender.sendMessage(Messages.info("Pagination", settings.pagination()
+        sender.sendMessage(Messages.info(label("Output profile"), settings.colorMode().name().toLowerCase(Locale.ROOT)));
+        sender.sendMessage(Messages.info(label("Pagination"), settings.pagination()
                 ? settings.paginationMarkup() + " (first-page=" + settings.paginationOnFirstPage() + ')'
-                : "disabled"));
-        sender.sendMessage(Messages.info("Metadata", Boolean.toString(settings.includeBookMetadata())));
-        sender.sendMessage(Messages.info("Debug logging", Boolean.toString(settings.debugLogging())));
-        sender.sendMessage(Messages.info("Last failure", plugin.lastFailure()));
-        sender.sendMessage(Messages.info("Approval policy", plugin.settings().strictApproval()
-                ? "explicit approval required" : "implicit publisher approval allowed"));
+                : label("disabled")));
+        sender.sendMessage(Messages.info(label("Metadata"), Boolean.toString(settings.includeBookMetadata())));
+        sender.sendMessage(Messages.info(label("Debug logging"), Boolean.toString(settings.debugLogging())));
+        sender.sendMessage(Messages.info(label("Last failure"), plugin.settings().policy().error(plugin.lastFailure())));
+        sender.sendMessage(Messages.info(label("Approval policy"), plugin.settings().strictApproval()
+                ? label("explicit approval required") : label("implicit publisher approval allowed")));
+        OutputPolicy options = settings.policy().output();
+        sender.sendMessage(Messages.info(label("Retention days"), Integer.toString(options.retentionDays())));
+        sender.sendMessage(Messages.info(label("Restricted markup"), Boolean.toString(options.restrictMarkup())));
+        sender.sendMessage(Messages.info(label("Component copies"), Boolean.toString(options.componentSidecar())));
+        sender.sendMessage(Messages.info(label("CMI refresh"), Boolean.toString(options.requestRefresh())));
         showAdminShortcuts(sender);
     }
 
     private void showWorkflowHealth(CommandSender sender, WorkflowStatus status) {
         for (FileScope scope : FileScope.values()) {
-            sender.sendMessage(Messages.info(capitalize(scope.key()), status.directories().get(scope)));
+            sender.sendMessage(Messages.info(label(capitalize(scope.key())), status.directories().get(scope)));
         }
-        sender.sendMessage(Messages.info("Transactions", status.transactions()));
+        sender.sendMessage(Messages.info(label("Transactions"), status.transactions()));
         ManifestHealth health = status.manifests();
         if (health != null) {
             sender.sendMessage(Messages.info(
-                    "Draft manifests",
+                    label("Draft manifests"),
                     health.managed() + " managed (" + health.unreviewed() + " unreviewed, "
                             + health.approved() + " approved, " + health.changesRequested()
                             + " changes-requested), " + health.untracked() + " legacy untracked"
             ));
             sender.sendMessage(Messages.info(
-                    "Manifest integrity",
+                    label("Manifest integrity"),
                     health.modified() + " modified, " + health.orphanSidecars() + " orphan sidecar(s), "
                             + health.creationMarkers() + " incomplete-creation marker(s), "
                             + health.errors() + " error(s)"
             ));
             sender.sendMessage(Messages.info(
-                    "Manifest outcomes",
+                    label("Manifest outcomes"),
                     health.publicationPending() + " archive-pending, "
                             + (health.historyAvailable()
                             ? health.publishedHistory() + " finalized"
@@ -783,11 +835,11 @@ final class BookExportCommand implements BasicCommand {
         }
         PublicationRecoveryReport report = status.recovery();
         if (report.entries().isEmpty()) {
-            sender.sendMessage(Messages.info("Recovery journal", "clear"));
+            sender.sendMessage(Messages.info(label("Recovery journal"), label("clear")));
             return;
         }
         sender.sendMessage(Messages.info(
-                "Recovery journal",
+                label("Recovery journal"),
                 report.entries().size() + " record(s): "
                         + report.infoCount() + " info, "
                         + report.warningCount() + " warning, "
@@ -836,7 +888,7 @@ final class BookExportCommand implements BasicCommand {
         if (sender.hasPermission(RELOAD)) {
             sender.sendMessage(Messages.command("/bookexport admin reload", "reload configuration"));
         }
-        if (sender.hasPermission(DEBUG)) {
+        if (sender.hasPermission(DEBUG + "workflow")) {
             sender.sendMessage(Messages.command("/bookexport admin debug workflow", "workflow diagnostics"));
         }
     }
@@ -846,7 +898,7 @@ final class BookExportCommand implements BasicCommand {
         try {
             request = ListCommandRequest.parse(args, firstArgument);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
             return true;
         }
 
@@ -964,6 +1016,44 @@ final class BookExportCommand implements BasicCommand {
         return true;
     }
 
+    private boolean retention(CommandSender sender, String[] args) {
+        boolean prune = args[1].equalsIgnoreCase("prune");
+        String permission = prune ? PRUNE : DISCARD;
+        if (!require(sender, permission, "manage retained files")) return true;
+        String action = prune ? "prune" : "discard";
+        String usage = "Usage: /bookexport admin " + action + (prune ? " <manifest-id>" : " <staged-file>");
+        if (args.length < 3) return usageError(sender, usage);
+        DraftManifest.Actor staff = actor(sender);
+        if (args[2].equalsIgnoreCase("--confirm")) {
+            if (args.length != 4) return usageError(sender, usage);
+            UUID token;
+            try {
+                token = HistoryCommandRequest.requireCanonicalUuid(args[3]);
+            } catch (IllegalArgumentException ex) {
+                return usageError(sender, "Invalid confirmation. Preview this action again.");
+            }
+            plugin.change(sender, permission, null, exporter -> exporter.retention().confirm(prune, token, staff),
+                    id -> sender.sendMessage(Messages.success("Files retained in .bookexport-retained-" + id
+                            + ". The published file was not changed.")));
+        } else {
+            if (prune && args.length != 3) return usageError(sender, usage);
+            String target = prune ? HistoryCommandRequest.requireCanonicalUuid(args[2]).toString() : join(args, 2);
+            if (target == null) return usageError(sender, usage);
+            plugin.query(sender, permission, exporter -> exporter.retention().preview(prune, target, staff), plan -> {
+                sender.sendMessage(Messages.warning("Preview only. " + plan.filename() + " and related files ("
+                        + plan.files() + " files, " + plan.bytes() + " bytes) will move to retained storage."));
+                sender.sendMessage(Messages.copyableInfo("Manifest ID", plan.id().toString()));
+                sender.sendMessage(Messages.suggest("[Confirm " + action + "]",
+                        "/bookexport admin " + action + " --confirm " + plan.token(),
+                        "Confirm within two minutes. Published text stays unchanged."));
+                if (!(sender instanceof Player)) {
+                    sender.sendMessage(Messages.info("Confirm", "/bookexport admin " + action + " --confirm " + plan.token()));
+                }
+            });
+        }
+        return true;
+    }
+
     private boolean history(CommandSender sender, String[] args) {
         if (!require(sender, HISTORY, "view manifest history")) {
             return true;
@@ -972,7 +1062,7 @@ final class BookExportCommand implements BasicCommand {
         try {
             request = HistoryCommandRequest.parse(args, 2);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
             return true;
         }
 
@@ -982,9 +1072,10 @@ final class BookExportCommand implements BasicCommand {
             return true;
         }
 
-        plugin.query(sender, HISTORY, BookExporter::manifestHistory, manifests -> {
+        plugin.query(sender, HISTORY, exporter -> exporter.manifestHistory().stream()
+                .filter(request::matches).toList(), manifests -> {
             if (manifests.isEmpty()) {
-                sender.sendMessage(Messages.info("History", "No manifest records found"));
+                sender.sendMessage(Messages.info(label("History"), label("No manifest records found")));
                 return;
             }
 
@@ -994,13 +1085,13 @@ final class BookExportCommand implements BasicCommand {
                     plugin.settings().listPageSize()
             );
             sender.sendMessage(Messages.header(
-                    "BookExport manifest history (page " + page.page() + '/' + page.pageCount() + ')'
+                    label("BookExport manifest history") + " (" + label("page") + " " + page.page() + '/' + page.pageCount() + ')'
             ));
             for (DraftManifest manifest : manifests.subList(page.fromIndex(), page.toIndex())) {
                 sender.sendMessage(Messages.historyEntry(manifest, sender instanceof Player));
             }
             if (page.pageCount() > 1) {
-                sender.sendMessage(Messages.historyNavigation(page));
+                sender.sendMessage(Messages.historyNavigation(page, request.filters()));
             }
         });
         return true;
@@ -1014,7 +1105,7 @@ final class BookExportCommand implements BasicCommand {
         try {
             request = RecoveryCommandRequest.parse(args, 2);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
             return true;
         }
 
@@ -1026,7 +1117,7 @@ final class BookExportCommand implements BasicCommand {
         if (request.isShow()) {
             PublicationRecoveryEntry entry = report.find(request.transactionId()).orElse(null);
             if (entry == null) {
-                sender.sendMessage(Messages.error(
+                sender.sendMessage(plugin.error(
                         "No unique recovery journal uses transaction ID " + request.transactionId() + '.'
                 ));
                 return;
@@ -1130,7 +1221,7 @@ final class BookExportCommand implements BasicCommand {
     private void showDraftReview(CommandSender sender, DraftReview review) {
         DraftManifest manifest = review.manifest();
         if (manifest == null) {
-            sender.sendMessage(Messages.header("BookExport draft review"));
+            sender.sendMessage(Messages.header(label("BookExport draft review")));
             sender.sendMessage(Messages.info("Filename", review.draftPath().getFileName().toString()));
             sender.sendMessage(Messages.info("Integrity", "legacy-untracked"));
             sender.sendMessage(Messages.info("Manifest", "none; source metadata is unknown"));
@@ -1164,7 +1255,7 @@ final class BookExportCommand implements BasicCommand {
             DraftIntegrity integrity,
             String heading
     ) {
-        sender.sendMessage(Messages.header(heading));
+        sender.sendMessage(Messages.header(label(heading)));
         sender.sendMessage(Messages.copyableInfo("Manifest ID", manifest.draftId().toString()));
         sender.sendMessage(Messages.info("Revision", Long.toString(manifest.revision())));
         sender.sendMessage(Messages.info("Origin", manifest.origin().key()));
@@ -1271,7 +1362,7 @@ final class BookExportCommand implements BasicCommand {
         try {
             request = PublishCommandRequest.parse(action.arguments(), 2);
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
             return true;
         }
 
@@ -1348,6 +1439,18 @@ final class BookExportCommand implements BasicCommand {
             sender.sendMessage(Messages.warning(result.manifestWarning()));
         }
         if (result.complete() && plugin.getServer().getPluginManager().isPluginEnabled("CMI")) {
+            if (plugin.settings().policy().output().requestRefresh() && sender.hasPermission(REFRESH)
+                    && plugin.settings().colorMode() == ColorMode.CMI) {
+                try {
+                    // One fixed, namespaced request. Never interpolate a title, actor, filename or config string.
+                    if (plugin.getServer().dispatchCommand(plugin.getServer().getConsoleSender(), "cmi:cmi reload")) {
+                        sender.sendMessage(Messages.info("CMI", "Refresh requested. Verify CustomText before announcing it."));
+                        return;
+                    }
+                } catch (org.bukkit.command.CommandException exception) {
+                    plugin.getLogger().warning("CMI refresh request failed. Check CMI manually. Do not republish.");
+                }
+            }
             sender.sendMessage(Messages.info("CMI", "Publication is complete. Run /cmi reload to load it"));
         }
     }
@@ -1361,10 +1464,11 @@ final class BookExportCommand implements BasicCommand {
     }
 
     private boolean debug(CommandSender sender, String[] args, int detailIndex) {
-        if (!require(sender, DEBUG, "view diagnostics")) {
-            return true;
-        }
         String detail = args.length > detailIndex ? args[detailIndex].toLowerCase(Locale.ROOT) : "runtime";
+        if (!DEBUG_SECTIONS.contains(detail)) {
+            return usageError(sender, "Use /bookexport help debug to see available diagnostics.");
+        }
+        if (!require(sender, DEBUG + detail, "view diagnostics")) return true;
         if (!detail.equals("preview") && args.length > detailIndex + 1) {
             return usageError(
                     sender,
@@ -1378,7 +1482,7 @@ final class BookExportCommand implements BasicCommand {
             case "workflow" -> showWorkflowDebug(sender);
             case "preview" -> preview(sender, join(args, detailIndex + 1));
             default -> {
-                sender.sendMessage(Messages.error(
+                sender.sendMessage(plugin.error(
                         "Usage: /bookexport debug [runtime|book|cmi|workflow|preview [title]]"
                 ));
                 yield true;
@@ -1387,95 +1491,95 @@ final class BookExportCommand implements BasicCommand {
     }
 
     private boolean showRuntimeDebug(CommandSender sender) {
-        plugin.query(sender, DEBUG, exporter -> WorkflowStatus.writable(exporter.settings().publishedDirectory()),
+        plugin.query(sender, DEBUG + "runtime", exporter -> WorkflowStatus.writable(exporter.settings().publishedDirectory()),
                 writable -> sendRuntimeDebug(sender, writable));
         return true;
     }
 
     private void sendRuntimeDebug(CommandSender sender, boolean writable) {
         BuildInfo build = plugin.buildInfo();
-        sender.sendMessage(Messages.header("BookExport runtime diagnostics"));
-        sender.sendMessage(Messages.info("Plugin", build.version()));
-        sender.sendMessage(Messages.info("Build", build.buildNumber()));
-        sender.sendMessage(Messages.info("Artifact", build.artifactFileName()));
-        sender.sendMessage(Messages.info("Java runtime", System.getProperty("java.version")
+        sender.sendMessage(Messages.header(label("BookExport runtime diagnostics")));
+        sender.sendMessage(Messages.info(label("Plugin"), build.version()));
+        sender.sendMessage(Messages.info(label("Build"), build.buildNumber()));
+        sender.sendMessage(Messages.info(label("Artifact"), build.artifactFileName()));
+        sender.sendMessage(Messages.info(label("Java runtime"), System.getProperty("java.version")
                 + " (target " + build.javaTarget() + ')'));
-        sender.sendMessage(Messages.info("JVM", System.getProperty("java.vm.name")));
-        sender.sendMessage(Messages.info("Paper API", build.paperApiVersion()));
+        sender.sendMessage(Messages.info(label("JVM"), System.getProperty("java.vm.name")));
+        sender.sendMessage(Messages.info(label("Paper API"), build.paperApiVersion()));
         sender.sendMessage(Messages.info(
-                "Paper release target",
+                label("Paper release target"),
                 build.paperTarget() + ' ' + build.paperChannel().toLowerCase(Locale.ROOT)
                         + " build " + build.paperBuild() + " (" + build.paperServerJarFileName() + ')'
         ));
-        sender.sendMessage(Messages.info("Server", plugin.getServer().getVersion()));
-        sender.sendMessage(Messages.info("Workflow", plugin.settings().workflowMode().key()));
-        sender.sendMessage(Messages.info("Published directory writable",
+        sender.sendMessage(Messages.info(label("Server"), plugin.getServer().getVersion()));
+        sender.sendMessage(Messages.info(label("Workflow"), plugin.settings().workflowMode().key()));
+        sender.sendMessage(Messages.info(label("Published directory writable"),
                 Boolean.toString(writable)));
-        sender.sendMessage(Messages.info("Last failure", plugin.lastFailure()));
+        sender.sendMessage(Messages.info(label("Last failure"), plugin.settings().policy().error(plugin.lastFailure())));
     }
 
     private boolean showBookDebug(CommandSender sender) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.error("Book diagnostics require a player-held item."));
+            sender.sendMessage(plugin.error("Book diagnostics require a player-held item."));
             return true;
         }
         ItemStack held = player.getInventory().getItemInMainHand();
-        sender.sendMessage(Messages.header("Held-book diagnostics"));
-        sender.sendMessage(Messages.info("Material", held.getType().getKey().asString()));
+        sender.sendMessage(Messages.header(label("Held-book diagnostics")));
+        sender.sendMessage(Messages.info(label("Material"), held.getType().getKey().asString()));
         if (!BookSnapshotReader.isSupportedBook(held)) {
-            sender.sendMessage(Messages.info("Supported book", "false"));
+            sender.sendMessage(Messages.info(label("Supported book"), "false"));
             return true;
         }
         try {
             BookSnapshot book = BookSnapshotReader.read(held);
-            sender.sendMessage(Messages.info("Signed", Boolean.toString(book.signed())));
-            sender.sendMessage(Messages.info("Has title", Boolean.toString(!book.plainTitle().isBlank())));
-            sender.sendMessage(Messages.info("Has author", Boolean.toString(!book.plainAuthor().isBlank())));
-            sender.sendMessage(Messages.info("Pages", Integer.toString(book.pageCount())));
-            sender.sendMessage(Messages.info("UTF-16 units", Integer.toString(book.utf16Units())));
+            sender.sendMessage(Messages.info(label("Signed"), Boolean.toString(book.signed())));
+            sender.sendMessage(Messages.info(label("Has title"), Boolean.toString(!book.plainTitle().isBlank())));
+            sender.sendMessage(Messages.info(label("Has author"), Boolean.toString(!book.plainAuthor().isBlank())));
+            sender.sendMessage(Messages.info(label("Pages"), Integer.toString(book.pageCount())));
+            sender.sendMessage(Messages.info(label("UTF-16 units"), Integer.toString(book.utf16Units())));
         } catch (IllegalArgumentException exception) {
-            sender.sendMessage(Messages.error("Unable to read the held book metadata."));
+            sender.sendMessage(plugin.error("Unable to read the held book metadata."));
         }
         return true;
     }
 
     private boolean showCmiDebug(CommandSender sender) {
         ExportSettings settings = plugin.settings();
-        sender.sendMessage(Messages.header("CMI integration diagnostics"));
-        sender.sendMessage(Messages.info("CMI", plugin.pluginVersion("CMI").orElse("not installed")));
-        sender.sendMessage(Messages.info("CMILib", plugin.pluginVersion("CMILib").orElse("not installed")));
-        sender.sendMessage(Messages.info("PlaceholderAPI",
-                plugin.pluginVersion("PlaceholderAPI").orElse("not installed (optional)")));
-        sender.sendMessage(Messages.info("Published directory", settings.publishedDirectory().toString()));
-        sender.sendMessage(Messages.info("Output mode", settings.colorMode().name().toLowerCase(Locale.ROOT)));
-        sender.sendMessage(Messages.info("Document header", settings.cmiDocumentHeader()));
-        sender.sendMessage(Messages.info("Page marker", settings.paginationMarkup()));
+        sender.sendMessage(Messages.header(label("CMI integration diagnostics")));
+        sender.sendMessage(Messages.info(label("CMI"), plugin.pluginVersion("CMI").orElse(label("not installed"))));
+        sender.sendMessage(Messages.info(label("CMILib"), plugin.pluginVersion("CMILib").orElse(label("not installed"))));
+        sender.sendMessage(Messages.info(label("PlaceholderAPI"),
+                plugin.pluginVersion("PlaceholderAPI").orElse(label("not installed (optional)"))));
+        sender.sendMessage(Messages.info(label("Published directory"), settings.publishedDirectory().toString()));
+        sender.sendMessage(Messages.info(label("Output mode"), settings.colorMode().name().toLowerCase(Locale.ROOT)));
+        sender.sendMessage(Messages.info(label("Document header"), settings.cmiDocumentHeader()));
+        sender.sendMessage(Messages.info(label("Page marker"), settings.paginationMarkup()));
         if (plugin.getServer().getPluginManager().isPluginEnabled("CMI")) {
-            sender.sendMessage(Messages.info("Reminder", "Run /cmi reload only after publication is complete"));
+            sender.sendMessage(Messages.info(label("Reminder"), label("Run /cmi reload only after publication is complete")));
         }
         return true;
     }
 
     private boolean showWorkflowDebug(CommandSender sender) {
-        plugin.query(sender, DEBUG, WorkflowStatus::inspect, status -> sendWorkflowDebug(sender, status));
+        plugin.query(sender, DEBUG + "workflow", WorkflowStatus::inspect, status -> sendWorkflowDebug(sender, status));
         return true;
     }
 
     private void sendWorkflowDebug(CommandSender sender, WorkflowStatus status) {
         ExportSettings settings = plugin.settings();
-        sender.sendMessage(Messages.header("BookExport workflow diagnostics"));
-        sender.sendMessage(Messages.info("Config version", Integer.toString(settings.configVersion())));
-        sender.sendMessage(Messages.info("Compatibility mode",
+        sender.sendMessage(Messages.header(label("BookExport workflow diagnostics")));
+        sender.sendMessage(Messages.info(label("Config version"), Integer.toString(settings.configVersion())));
+        sender.sendMessage(Messages.info(label("Compatibility mode"),
                 Boolean.toString(settings.directCompatibilityMode())));
-        sender.sendMessage(Messages.info("Workflow mode", settings.workflowMode().key()));
-        sender.sendMessage(Messages.info("Collision default", settings.publishCollisionMode().key()));
+        sender.sendMessage(Messages.info(label("Workflow mode"), settings.workflowMode().key()));
+        sender.sendMessage(Messages.info(label("Collision default"), settings.publishCollisionMode().key()));
         showWorkflowHealth(sender, status);
-        sender.sendMessage(Messages.info("Last failure", plugin.lastFailure()));
+        sender.sendMessage(Messages.info(label("Last failure"), plugin.settings().policy().error(plugin.lastFailure())));
     }
 
     private boolean preview(CommandSender sender, String requestedTitle) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.error("Export preview requires a player-held book."));
+            sender.sendMessage(plugin.error("Export preview requires a player-held book."));
             return true;
         }
         if (requestedTitle != null && !requestedTitle.isBlank()
@@ -1486,31 +1590,31 @@ final class BookExportCommand implements BasicCommand {
             BookSnapshot book = BookSnapshotReader.capture(player.getInventory().getItemInMainHand());
             DraftManifest.Actor author = actor(player);
             String extra = requestedTitle == null ? null : CUSTOM_TITLE;
-            plugin.query(sender, DEBUG, extra, exporter -> exporter.preview(book, author, requestedTitle, false),
+            plugin.query(sender, DEBUG + "preview", extra, exporter -> exporter.preview(book, author, requestedTitle, false),
                     result -> sendPreview(sender, result));
         } catch (BookExportException exception) {
-            sender.sendMessage(Messages.error(exception.getMessage()));
+            sender.sendMessage(plugin.error(exception.getMessage()));
         }
         return true;
     }
 
     private void sendPreview(CommandSender sender, ExportPreview preview) {
-        sender.sendMessage(Messages.header("BookExport preview (no file written)"));
-        sender.sendMessage(Messages.info("Filename candidate", preview.filenameBase() + ".txt"));
+        sender.sendMessage(Messages.header(label("BookExport preview (no file written)")));
+        sender.sendMessage(Messages.info(label("Filename candidate"), preview.filenameBase() + ".txt"));
         sender.sendMessage(Messages.info(
-                "Destination",
+                label("Destination"),
                 plugin.settings().exportScope(false).displayName()
         ));
-        sender.sendMessage(Messages.info("Pages", Integer.toString(preview.book().pageCount())));
-        sender.sendMessage(Messages.info("UTF-16 units", Integer.toString(preview.book().utf16Units())));
-        sender.sendMessage(Messages.info("UTF-8 bytes", Integer.toString(preview.utf8Bytes())));
+        sender.sendMessage(Messages.info(label("Pages"), Integer.toString(preview.book().pageCount())));
+        sender.sendMessage(Messages.info(label("UTF-16 units"), Integer.toString(preview.book().utf16Units())));
+        sender.sendMessage(Messages.info(label("UTF-8 bytes"), Integer.toString(preview.utf8Bytes())));
     }
 
-    private static boolean require(CommandSender sender, String permission, String action) {
+    private boolean require(CommandSender sender, String permission, String action) {
         if (sender.hasPermission(permission)) {
             return true;
         }
-        sender.sendMessage(Messages.error("You need " + permission + " to " + action + '.'));
+        sender.sendMessage(plugin.error("You need " + permission + " to " + action + '.'));
         return false;
     }
 
@@ -1570,10 +1674,10 @@ final class BookExportCommand implements BasicCommand {
         return checksum.substring(0, Math.min(12, checksum.length())) + '…';
     }
 
-    private static String joinedFilename(CommandSender sender, String[] args, int start, String usage) {
+    private String joinedFilename(CommandSender sender, String[] args, int start, String usage) {
         String filename = join(args, start);
         if (filename == null) {
-            sender.sendMessage(Messages.error(usage));
+            sender.sendMessage(plugin.error(usage));
             return null;
         }
         return filename;
@@ -1592,7 +1696,10 @@ final class BookExportCommand implements BasicCommand {
         if (!plugin.ready()) {
             return List.of();
         }
-        CommandSender sender = source.getSender();
+        return suggestions(source.getSender(), args, plugin.suggestions());
+    }
+
+    static List<String> suggestions(CommandSender sender, String[] args, WorkflowSuggestions cache) {
         // BasicCommand receives zero tokens for the first space after a command or alias.
         if (args.length <= 1) {
             List<String> options = new ArrayList<>();
@@ -1607,12 +1714,16 @@ final class BookExportCommand implements BasicCommand {
             if (hasAnyAdminPermission(sender)) {
                 options.add("admin");
             }
-            addIfPermitted(options, sender, DEBUG, "debug");
+            if (!debugOptions(sender).isEmpty()) options.add("debug");
             if (!scopeOptions(sender).isEmpty()) {
                 options.add("list");
             }
             addIfPermitted(options, sender, RELOAD, "reload");
             return filter(options, args.length == 0 ? "" : args[0]);
+        }
+        if (args.length == 2 && (args[0].equalsIgnoreCase("export") && sender.hasPermission(EXPORT)
+                || (args[0].equalsIgnoreCase("stage") || args[0].equalsIgnoreCase("preview")) && canStage(sender))) {
+            return filter(List.of("--offhand"), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("admin")) {
             List<String> options = new ArrayList<>();
@@ -1632,15 +1743,23 @@ final class BookExportCommand implements BasicCommand {
             addIfPermitted(options, sender, APPROVE, "changes");
             addIfPermitted(options, sender, PUBLISH, "publish");
             addIfPermitted(options, sender, HISTORY, "history");
+            addIfPermitted(options, sender, DISCARD, "discard");
+            addIfPermitted(options, sender, PRUNE, "prune");
             addIfPermitted(options, sender, RECOVERY, "recovery");
             addIfPermitted(options, sender, RELOAD, "reload");
-            addIfPermitted(options, sender, DEBUG, "debug");
+            if (!debugOptions(sender).isEmpty()) options.add("debug");
             return filter(options, args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("help") && sender.hasPermission(HELP)) {
-            return filter(suggest(source, new String[0]), args[1]);
+            return filter(suggestions(sender, new String[0], cache), args[1]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")) {
+            if (args[1].equalsIgnoreCase("discard") && sender.hasPermission(DISCARD) && sender.hasPermission(LIST_STAGED)) {
+                return filter(cache.staged(), args[2]);
+            }
+            if (args[1].equalsIgnoreCase("prune") && sender.hasPermission(PRUNE) && sender.hasPermission(HISTORY)) {
+                return filter(cache.history(), args[2]);
+            }
             if (args[1].equalsIgnoreCase("inbox") && sender.hasPermission(LIST_STAGED)) {
                 return filter(FILTERS, args[2]);
             }
@@ -1659,19 +1778,19 @@ final class BookExportCommand implements BasicCommand {
                 && (args[1].equalsIgnoreCase("review") || args[1].equalsIgnoreCase("revisions"))
                 && sender.hasPermission(REVIEW)
                 && sender.hasPermission(LIST_STAGED)) {
-            return filter(plugin.suggestions().staged(), args[2]);
+            return filter(cache.staged(), args[2]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")
                 && (args[1].equalsIgnoreCase("approve") || args[1].equalsIgnoreCase("changes"))
                 && sender.hasPermission(APPROVE)
                 && sender.hasPermission(LIST_STAGED)) {
-            return filter(plugin.suggestions().staged(), args[2]);
+            return filter(cache.staged(), args[2]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")
                 && (args[1].equalsIgnoreCase("publish") || args[1].equalsIgnoreCase("preview"))
                 && sender.hasPermission(PUBLISH)
                 && sender.hasPermission(LIST_STAGED)) {
-            return filter(plugin.suggestions().staged(), args[2]);
+            return filter(cache.staged(), args[2]);
         }
         if (args.length == 4 && args[0].equalsIgnoreCase("admin")
                 && (args[1].equalsIgnoreCase("publish") || args[1].equalsIgnoreCase("preview")) && sender.hasPermission(PUBLISH)) {
@@ -1681,15 +1800,28 @@ final class BookExportCommand implements BasicCommand {
             }
             return filter(modes, args[3]);
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("admin")
-                && args[1].equalsIgnoreCase("history") && sender.hasPermission(HISTORY)) {
-            return filter(List.of("show"), args[2]);
+        if (args.length >= 3 && args[0].equalsIgnoreCase("admin")
+                && args[1].equalsIgnoreCase("history") && sender.hasPermission(HISTORY)
+                && (args.length == 3 || !args[2].equalsIgnoreCase("show"))) {
+            List<String> options = new ArrayList<>(List.of("player=", "since=", "until="));
+            HistoryCommandRequest.OUTCOMES.forEach(value -> options.add("outcome=" + value));
+            if (args.length == 3) {
+                options.add("show");
+            }
+            for (int i = 2; i < args.length - 1; i++) {
+                int equals = args[i].indexOf('=');
+                if (equals > 0) {
+                    String used = args[i].substring(0, equals + 1).toLowerCase(Locale.ROOT);
+                    options.removeIf(option -> option.startsWith(used));
+                }
+            }
+            return filter(options, args[args.length - 1]);
         }
         if (args.length == 4 && args[0].equalsIgnoreCase("admin")
                 && args[1].equalsIgnoreCase("history")
                 && args[2].equalsIgnoreCase("show")
                 && sender.hasPermission(HISTORY)) {
-            return filter(plugin.suggestions().history(), args[3]);
+            return filter(cache.history(), args[3]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")
                 && args[1].equalsIgnoreCase("recovery")
@@ -1700,20 +1832,20 @@ final class BookExportCommand implements BasicCommand {
                 && args[1].equalsIgnoreCase("recovery")
                 && args[2].equalsIgnoreCase("show")
                 && sender.hasPermission(RECOVERY)) {
-            return filter(plugin.suggestions().recovery(), args[3]);
+            return filter(cache.recovery(), args[3]);
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("debug") && sender.hasPermission(DEBUG)) {
-            return filter(debugOptions(), args[1]);
+        if (args.length == 2 && args[0].equalsIgnoreCase("debug")) {
+            return filter(debugOptions(sender), args[1]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("admin")
-                && args[1].equalsIgnoreCase("debug") && sender.hasPermission(DEBUG)) {
-            return filter(debugOptions(), args[2]);
+                && args[1].equalsIgnoreCase("debug")) {
+            return filter(debugOptions(sender), args[2]);
         }
         return List.of();
     }
 
-    private static List<String> debugOptions() {
-        return List.of("runtime", "book", "cmi", "workflow", "preview");
+    private static List<String> debugOptions(CommandSender sender) {
+        return DEBUG_SECTIONS.stream().filter(name -> sender.hasPermission(DEBUG + name)).toList();
     }
 
     private static List<String> scopeOptions(CommandSender sender) {
@@ -1735,10 +1867,12 @@ final class BookExportCommand implements BasicCommand {
                 || sender.hasPermission(REVIEW)
                 || sender.hasPermission(APPROVE)
                 || sender.hasPermission(PUBLISH)
+                || sender.hasPermission(DISCARD)
+                || sender.hasPermission(PRUNE)
                 || sender.hasPermission(HISTORY)
                 || sender.hasPermission(RECOVERY)
                 || sender.hasPermission(RELOAD)
-                || sender.hasPermission(DEBUG);
+                || !debugOptions(sender).isEmpty();
     }
 
     private static String permissionForScope(FileScope scope) {
@@ -1754,8 +1888,8 @@ final class BookExportCommand implements BasicCommand {
         return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 
-    private static boolean usageError(CommandSender sender, String usage) {
-        sender.sendMessage(Messages.error(usage));
+    private boolean usageError(CommandSender sender, String usage) {
+        sender.sendMessage(plugin.error(usage));
         return true;
     }
 

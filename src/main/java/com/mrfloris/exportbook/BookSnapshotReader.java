@@ -41,7 +41,8 @@ final class BookSnapshotReader {
         if (item.getType() == Material.WRITTEN_BOOK && item.getItemMeta() instanceof BookMeta meta) {
             Component title = meta.title();
             Component author = meta.author();
-            List<String> pages = meta.pages().stream()
+            List<Component> components = meta.pages();
+            List<String> pages = components.stream()
                     .map(LEGACY_SERIALIZER::serialize)
                     .toList();
             return new BookSnapshot(
@@ -50,7 +51,7 @@ final class BookSnapshotReader {
                     serializeLegacy(title),
                     serializePlain(author),
                     serializeLegacy(author),
-                    pages
+                    pages, new BookComponents(title, author, components)
             );
         }
 

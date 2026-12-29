@@ -37,6 +37,17 @@ final class RevisionStore {
         }
     }
 
+    static void requireUnlinked(Path staging, UUID id) throws IOException, BookExportException {
+        try (Stream<Path> paths = entries(staging)) {
+            for (Path path : paths.toList()) {
+                DraftRevision revision = read(path, STORE.read(path, 256));
+                if (id.equals(revision.previous()) || id.equals(revision.current())) {
+                    throw new BookExportException("Keep the full revision chain together. This record cannot be removed.");
+                }
+            }
+        }
+    }
+
     static void link(Path staging, DraftRevision revision) throws IOException {
         if (isSuperseded(staging, revision.previous())) {
             throw new IOException("This draft already has a successor.");

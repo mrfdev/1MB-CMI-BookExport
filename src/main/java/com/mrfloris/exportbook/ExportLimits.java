@@ -27,6 +27,10 @@ final class ExportLimits {
     }
 
     void check(UUID player, int bytes) throws BookExportException {
+        check(player, bytes, 0);
+    }
+
+    void check(UUID player, int bytes, int companion) throws BookExportException {
         if (player != null && settings.cooldownSeconds() > 0) {
             Instant now = clock.instant();
             nextAllowed.values().removeIf(until -> !until.isAfter(now));
@@ -37,10 +41,14 @@ final class ExportLimits {
                 throw new BookExportException("Please wait " + seconds + " second(s) before exporting again.");
             }
         }
-        checkStorage(settings, bytes);
+        checkStorage(settings, (long) bytes + companion, companion == 0 ? 1 : 2);
     }
 
     static void checkStorage(ExportSettings settings, long bytes) throws BookExportException {
+        checkStorage(settings, bytes, 1);
+    }
+
+    private static void checkStorage(ExportSettings settings, long bytes, int addedFiles) throws BookExportException {
         if (bytes < 0 || (settings.maxExportBytes() > 0 && bytes > settings.maxExportBytes())) {
             throw new BookExportException("The generated file exceeds the export limit of "
                     + settings.maxExportBytes() + " UTF-8 bytes.");
@@ -50,7 +58,10 @@ final class ExportLimits {
         }
 
         // Include all four text scopes. Manifests, locks and recovery journals are never quota targets.
-        int remainingFiles = settings.maxFiles();
+        int remainingFiles = settings.maxFiles() - addedFiles;
+        if (settings.maxFiles() > 0 && remainingFiles < 0) {
+            throw new BookExportException("The workflow text file limit has been reached. Contact staff.");
+        }
         long remainingBytes = (long) settings.maxStorageBytes() - bytes;
         if (settings.maxStorageBytes() > 0 && remainingBytes < 0) {
             throw storageFull();
@@ -64,7 +75,9 @@ final class ExportLimits {
                 var iterator = paths.iterator();
                 while (iterator.hasNext()) {
                     Path path = iterator.next();
-                    if (!path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".txt")) {
+                    String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+                    if (!name.endsWith(".txt") && !(scope == FileScope.STAGED
+                            && name.startsWith(".bookexport-components-") && name.endsWith(".json"))) {
                         continue;
                     }
                     BasicFileAttributes entry = Files.readAttributes(path, BasicFileAttributes.class,
@@ -72,7 +85,7 @@ final class ExportLimits {
                     if (!entry.isRegularFile()) {
                         continue;
                     }
-                    if (settings.maxFiles() > 0 && --remainingFiles <= 0) {
+                    if (settings.maxFiles() > 0 && --remainingFiles < 0) {
                         throw new BookExportException("The workflow text file limit has been reached. Contact staff.");
                     }
                     if (settings.maxStorageBytes() > 0) {

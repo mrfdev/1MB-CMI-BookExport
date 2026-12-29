@@ -54,6 +54,35 @@ class AuthorWorkflowTest {
     }
 
     @Test
+    void componentSidecarIsOptInPrivateAndNeverCopiedIntoPublishedText() throws Exception {
+        BookExporter exporter = configured("component-sidecar: true\n");
+        ExportResult staged = stage(exporter, "book", AUTHOR);
+        Path json = staged.path().resolveSibling(".bookexport-components-" + staged.draftId() + ".json");
+        assertTrue(Files.isRegularFile(json));
+        String text = Files.readString(json);
+        assertTrue(text.contains("\"pages\":[") && text.contains("\"A\""));
+        assertEquals(List.of("book.txt"), exporter.listFiles(FileScope.STAGED));
+        exporter.publish("book.txt", PublishCollisionMode.FAIL, CONSOLE);
+        assertEquals(text, Files.readString(json));
+        assertEquals(List.of("book.txt"), exporter.listFiles(FileScope.PUBLISHED));
+        assertFalse(Files.exists(exporter.settings().publishedDirectory().resolve(json.getFileName())));
+    }
+
+    @Test
+    void componentBytesAndFilesCountAgainstLimitsBeforeTheFirstWrite() throws Exception {
+        for (String limits : List.of("max-files: 1", "max-storage-bytes: 30", "max-export-bytes: 30")) {
+            BookExporter exporter = configured("component-sidecar: true\n" + limits + "\n");
+            assertThrows(BookExportException.class, () -> stage(exporter, "book", AUTHOR));
+            try (var files = Files.list(exporter.settings().stagingDirectory())) {
+                assertEquals(0, files.count());
+            }
+        }
+        BookExporter limited = configured("component-sidecar: true\nmax-files: 3\n");
+        stage(limited, "one", AUTHOR);
+        assertThrows(BookExportException.class, () -> stage(limited, "two", AUTHOR));
+    }
+
+    @Test
     void mineFiltersByStagerUuidBeforePaginationAndHidesLegacyAdoptions() throws Exception {
         BookExporter exporter = configured("list-page-size: 1\n");
         stage(exporter, "apple", OTHER);

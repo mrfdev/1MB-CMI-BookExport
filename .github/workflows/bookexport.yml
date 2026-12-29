@@ -1,0 +1,33 @@
+name: BookExport offline verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Next globally reconciled BookExport number, including padding
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: bookexport-release-sequence
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, macOS, bookexport-isolated]
+    timeout-minutes: 30
+    steps:
+      - name: Verify the pre-provisioned checkout and both offline Paper builds
+        shell: bash
+        env:
+          EXPECTED_NUMBER: ${{ inputs.number }}
+        run: |
+          set -euo pipefail
+          cd "${BOOKEXPORT_CI_CHECKOUT:?Set the path to a dedicated trusted checkout}"
+          test "$(git rev-parse --show-toplevel)" = "$PWD"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          python3 -B scripts/test_local_tools.py
+          python3 scripts/verify-local.py --number "$EXPECTED_NUMBER"

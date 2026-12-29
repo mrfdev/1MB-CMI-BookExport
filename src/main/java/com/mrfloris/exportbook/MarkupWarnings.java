@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 record MarkupWarnings(int directives, int interactive, int placeholders) {
     private static final int MAX_SCAN_BYTES = 8 * 1024 * 1024;
     private static final Pattern DIRECTIVES = Pattern.compile(
-            "(?i)<(?:autopage|nextpage|autoalias|hidden|reqpermission|page|alias|permission)(?=[\\s:=>])");
+            "(?i)<(?:autopage|nextpage|autoalias|hidden|reqpermission|page|pagelabel|alias|permission)(?=[\\s:=>])");
     private static final Pattern ACTIONS = Pattern.compile(
             "(?i)<(?:t|h|c|cc|sc|s|url|item|hover|click|command|suggest|run_command|open_url)(?=[\\s:=>])");
     private static final Pattern PLACEHOLDERS = Pattern.compile("%[\\p{L}\\p{N}_:.+\\-]{1,256}%");
@@ -56,8 +56,23 @@ record MarkupWarnings(int directives, int interactive, int placeholders) {
                 }
                 if (settings.pagination() && settings.paginationMarkup().equalsIgnoreCase("<NextPage>")) {
                     int expected = Math.max(0, manifest.sourcePages() - (settings.paginationOnFirstPage() ? 0 : 1));
-                    long markers = text.lines().filter(settings.paginationMarkup()::equals).count();
-                    directives -= (int) Math.min(expected, markers);
+                    OutputPolicy options = settings.policy().output();
+                    var lines = text.lines().iterator();
+                    boolean followsMarker = false;
+                    int nextLabel = 2;
+                    while (lines.hasNext()) {
+                        String line = lines.next();
+                        if (followsMarker && !options.pageLabel().isEmpty() && nextLabel <= manifest.sourcePages()
+                                && line.equals(options.pageLabelLine(nextLabel, manifest.sourcePages()))) {
+                            directives--;
+                            nextLabel++;
+                        }
+                        followsMarker = expected > 0 && line.equals(settings.paginationMarkup());
+                        if (followsMarker) {
+                            expected--;
+                            directives--;
+                        }
+                    }
                 }
             }
             return new MarkupWarnings(Math.max(0, directives), count(ACTIONS, text), count(PLACEHOLDERS, text));

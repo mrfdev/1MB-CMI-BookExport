@@ -63,11 +63,11 @@ list. If a button has gone stale, reopen the list before trying again.
 | `/bookexport info` | Shows the introduction, version/build, compatibility, starting commands, and canonical documentation link. |
 | `/bookexport version` | Exact alias for `/bookexport info`. |
 | `/bookexport help [command]` | Shows commands available to you or help for one topic. |
-| `/bookexport preview [title]` | Checks what staging the held book would produce without saving a file. |
-| `/bookexport stage [title]` | Always stages the held book for review. A book and quill requires a title. |
+| `/bookexport preview [--offhand] [title]` | Checks what staging the held book would produce without saving a file. |
+| `/bookexport stage [--offhand] [title]` | Always stages the held book for review. A book and quill requires a title. |
 | `/bookexport mine [page]` | Shows your staged drafts and their review status. |
 | `/bookexport revise <staged-file>` | Stages a new version of one of your drafts using the book in your main hand. |
-| `/bookexport export [title]` | Follows the configured workflow. In direct mode it writes to the published folder immediately. |
+| `/bookexport export [--offhand] [title]` | Follows the configured workflow. In direct mode it writes to the published folder immediately. |
 | `/bookexport` | Uses a signed book's title and follows the configured workflow. |
 | `/bookexport list staged [page]` | Lists staged drafts when you have staff listing access. |
 | `/bookexport debug preview [title]` | Shows the proposed filename and size with diagnostic access. Using a title also requires custom-title access. |
@@ -124,16 +124,16 @@ plugin configuration. Those values are documented in the
 
 ## Important Notes
 
-- Use the main hand. A supported book in the offhand is not selected.
+- The main hand is the default. Use `/bexport preview --offhand` followed by `/bexport stage --offhand` to submit the other book. Add a title for a book and quill. `revise` always reads your main hand.
+- If a title starts with a flag, type `/bexport stage -- --offhand` to name the draft literally `--offhand`.
 - Use `stage` for review even if the server allows direct exports.
-- BookExport preserves authored CMI directives, interactive tags, and placeholder
-  tokens. These can become active when CMI displays the published result, which is
-  why author access is trusted.
+- Staff may restrict markup or turn literal angle brackets into fullwidth characters. Tags and placeholders that survive can become active in CMI. Ask a reviewer before using them.
+- Private component copies, if enabled by staff, include the original book text, click and hover data. Never include secrets in a book.
 - Generated text preserves visible text formatting, but a plain text file cannot
   retain book click events, hover events, insertion events, selectors, or other
   interactive component behavior.
 - A markup warning lists counts only. Ask staff to check any unexpected tags
-  before publication. BookExport preserves them in the text.
+  before publication.
 - If staff report that a named draft has an interrupted publication under recovery
   review, do not restage or retry it. BookExport preserves the uncertain transaction
   for administrators to reconcile without exposing the book text.
@@ -143,7 +143,7 @@ plugin configuration. Those values are documented in the
 CMI CustomText is the optional display system used by the default BookExport
 profile. CMI is responsible for loading the published file, handling its page
 navigation, and resolving supported CMI or PlaceholderAPI tokens for the viewer.
-BookExport does not run a CMI reload automatically.
+Staff normally reload CMI manually. The server may request a full refresh after completed publication.
 
 The generated format follows the official
 [CMI CustomText documentation](https://www.zrips.net/cmi/custom-text/).

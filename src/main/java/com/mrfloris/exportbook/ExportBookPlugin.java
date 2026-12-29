@@ -136,8 +136,26 @@ public final class ExportBookPlugin extends JavaPlugin {
 
     private <T> void submit(CommandSender sender, String permission, String extraPermission, boolean mutation,
                             Operation<T> operation, Consumer<T> success) {
+        submitChecked(sender, permission, extraPermission == null ? List.of() : List.of(extraPermission),
+                mutation, operation, success);
+    }
+
+    <T> void changeBook(CommandSender sender, String permission, String titlePermission, BookSnapshot book,
+                        Operation<T> operation, Consumer<T> success) {
+        List<String> required = AuthorRequest.requirements(book, settings(), titlePermission);
+        for (String node : required) {
+            if (!sender.hasPermission(node)) {
+                sender.sendMessage(error("You need " + node + " to export this markup."));
+                return;
+            }
+        }
+        submitChecked(sender, permission, required, true, operation, success);
+    }
+
+    private <T> void submitChecked(CommandSender sender, String permission, List<String> required, boolean mutation,
+                                   Operation<T> operation, Consumer<T> success) {
         BookExporter exporter = runtime.exporter();
-        enqueue(sender, permission, extraPermission, () -> operation.run(exporter), success, failure -> {
+        enqueue(sender, permission, required, () -> operation.run(exporter), success, failure -> {
             String message;
             if (failure instanceof BookExportException) {
                 message = failure.getMessage();
@@ -146,7 +164,7 @@ public final class ExportBookPlugin extends JavaPlugin {
                 getLogger().log(Level.SEVERE, message, failure);
             }
             recordFailure(message);
-            sender.sendMessage(Messages.error(message));
+            sender.sendMessage(error(message));
         });
         if (mutation) {
             refreshRequested = true;
@@ -156,13 +174,13 @@ public final class ExportBookPlugin extends JavaPlugin {
     void validateRuntimeSettings(CommandSender sender, String permission) {
         Path folder = getDataFolder().toPath();
         Logger logger = getLogger();
-        enqueue(sender, permission, null, () -> WorkflowRuntime.validate(folder, logger), candidate ->
+        enqueue(sender, permission, List.of(), () -> WorkflowRuntime.validate(folder, logger), candidate ->
                 sender.sendMessage(Messages.success("Configuration validated. No settings applied or files written. "
                         + "Workflow " + candidate.workflowMode().key() + ", strict approval " + candidate.strictApproval()
                         + ". Reload performs final write probes.")), failure -> {
             String detail = failure instanceof IllegalArgumentException || failure instanceof java.io.IOException
                     ? failure.getMessage() : "Check the server log.";
-            sender.sendMessage(Messages.error("Validation failed. " + detail));
+            sender.sendMessage(error("Validation failed. " + detail));
             logger.warning("Configuration validation failed. " + detail);
         });
     }
@@ -170,19 +188,19 @@ public final class ExportBookPlugin extends JavaPlugin {
     void reloadRuntimeSettings(CommandSender sender, String permission) {
         Path folder = getDataFolder().toPath();
         Logger logger = getLogger();
-        enqueue(sender, permission, null, () -> WorkflowRuntime.load(folder, logger, false), loaded -> {
+        enqueue(sender, permission, List.of(), () -> WorkflowRuntime.load(folder, logger, false), loaded -> {
             install(loaded);
             sender.sendMessage(Messages.success("Configuration reloaded and validated."));
         }, failure -> {
             recordFailure("Configuration reload failed: " + failure.getMessage());
             logger.warning("Configuration reload rejected: " + failure.getMessage());
-            sender.sendMessage(Messages.error(
+            sender.sendMessage(error(
                     "Configuration reload failed; the previous runtime settings remain active."
             ));
         });
     }
 
-    private <T> void enqueue(CommandSender sender, String permission, String extraPermission,
+    private <T> void enqueue(CommandSender sender, String permission, List<String> required,
                              Callable<T> operation, Consumer<T> success, Consumer<Throwable> failure) {
         WorkflowRuntime expected = runtime;
         boolean queued = queue.submit(() -> {
@@ -190,17 +208,17 @@ public final class ExportBookPlugin extends JavaPlugin {
                     || getServer().getPlayer(player.getUniqueId()) != player)) {
                 return false;
             }
-            if (!sender.hasPermission(permission) || (extraPermission != null && !sender.hasPermission(extraPermission))) {
+            if (!sender.hasPermission(permission) || !required.stream().allMatch(sender::hasPermission)) {
                 return false;
             }
             if (expected != runtime) {
-                sender.sendMessage(Messages.error("Configuration changed. Repeat the command with the new settings."));
+                sender.sendMessage(error("Configuration changed. Repeat the command with the new settings."));
                 return false;
             }
             return true;
         }, operation, success, failure);
         if (!queued) {
-            sender.sendMessage(Messages.error("BookExport is busy. Please try again later."));
+            sender.sendMessage(error("BookExport is busy. Please try again later."));
         }
     }
 
@@ -214,6 +232,10 @@ public final class ExportBookPlugin extends JavaPlugin {
 
     String lastFailure() {
         return lastFailure;
+    }
+
+    net.kyori.adventure.text.Component error(String message) {
+        return Messages.error(ready() ? settings().policy().error(message) : message);
     }
 
     void recordFailure(String failure) {

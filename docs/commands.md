@@ -14,9 +14,9 @@ out of the suggested command.
 | Command | Context | Permission | Description |
 | --- | --- | --- | --- |
 | `/bookexport` | Player | `bookexport.export` | Process the held signed book using its signed title. It stages in staged mode and publishes directly in direct mode. |
-| `/bookexport export [title]` | Player | `bookexport.export`; a supplied title also needs `bookexport.export.custom-title` | Explicitly follow the configured workflow. A book and quill requires a supplied title. |
-| `/bookexport preview [title]` | Player | `bookexport.stage` or `bookexport.export` | Preview staging without writing. Shows a filename candidate, pages, UTF-8 bytes and possible markup warnings. |
-| `/bookexport stage [title]` | Player | `bookexport.stage` or `bookexport.export` | Always stage a new draft for review. The receipt offers Copy filename, My drafts and Details. |
+| `/bookexport export [--offhand] [title]` | Player | `bookexport.export`; a supplied title also needs `bookexport.export.custom-title` | Explicitly follow the configured workflow. A book and quill requires a supplied title. |
+| `/bookexport preview [--offhand] [title]` | Player | `bookexport.stage` or `bookexport.export` | Preview staging without writing. Shows a filename candidate, pages, UTF-8 bytes and possible markup warnings. |
+| `/bookexport stage [--offhand] [title]` | Player | `bookexport.stage` or `bookexport.export` | Always stage a new draft for review. The receipt offers Copy filename, My drafts and Details. |
 | `/bookexport mine [page]` | Player | `bookexport.stage` or `bookexport.export` | List your own managed staged books by server UUID, including superseded copies. |
 | `/bookexport revise <staged-file>` | Player | `bookexport.stage` or `bookexport.export` | Stage the held book as a new version of your verified draft. Reuse its original filename base and preserve the previous review. |
 | `/bookexport <title>` | Player | `bookexport.export` and `bookexport.export.custom-title` | Legacy shorthand following the configured workflow. Disabled by `strict-commands: true`. |
@@ -24,6 +24,12 @@ out of the suggested command.
 | `/bookexport version` | Console/player | `bookexport.info` | Exact alias for `/bookexport info`. It is reserved and never falls through to the legacy custom-title route. |
 | `/bookexport help [command]` | Console/player | `bookexport.help` | Show permitted commands or help for a topic such as `stage`. |
 | `/bookexport ? [command]` | Console/player | `bookexport.help` | Alias for `/bookexport help`. |
+
+The main hand is the default. Use `/bexport preview --offhand`, then
+`/bexport stage --offhand My Title` to choose the other hand. For a literal
+title starting with a flag, use `/bexport stage -- --offhand`. A preview
+warns about matching published names only with `bookexport.admin.list`.
+The final name can still change if a file appears before the write.
 
 A custom title on `preview`, `stage` or `export` also requires
 `bookexport.export.custom-title`. Supply one for a book and quill. A signed
@@ -73,7 +79,9 @@ An approved restore suggests `replace` only to an authorized publisher.
 | `/bookexport admin preview <staged-file> [fail\|unique\|replace]` | Console/player | `bookexport.admin.publish` plus `bookexport.admin.replace` for replacement | Check proposed live, archive and backup names and markup warnings without writing. |
 | `/bookexport admin restore <archive\|backups> <filename>` | Console/player | `bookexport.admin.publish` and `bookexport.admin.replace` | Stage a verified historical copy for separate approval and replacement. |
 | `/bookexport admin publish <staged-file> [fail\|unique\|replace]` | Console/player | `bookexport.admin.publish`; `replace` also needs `bookexport.admin.replace` | Publish a verified staged draft. An omitted mode uses the configured default. |
-| `/bookexport admin history [page]` | Console/player | `bookexport.admin.history` | List retained publication records newest first. |
+| `/bookexport admin discard <staged-file>` | Console/player | `bookexport.admin.discard` | Preview moving a verified, unlinked native draft to private retained storage. |
+| `/bookexport admin prune <manifest-id>` | Console/player | `bookexport.admin.prune` | Preview moving one eligible archived publication with its matching files. |
+| `/bookexport admin history [page] [filters]` | Console/player | `bookexport.admin.history` | List retained publication records newest first. |
 | `/bookexport admin history show <manifest-id>` | Console/player | `bookexport.admin.history` | Show one retained record using its complete UUID. |
 | `/bookexport admin recovery` | Console/player | `bookexport.admin.recovery` | List incomplete publication transactions, starting at page 1. This is strictly read-only. |
 | `/bookexport admin recovery list [page]` | Console/player | `bookexport.admin.recovery` | List incomplete or residual journal records newest first. Pages must be positive integers. |
@@ -116,8 +124,7 @@ Publication checks the plan again, so generated names may change.
 
 `replace-with-backup` is the configuration spelling and is also accepted as the
 command-mode equivalent of `replace`; player help and completion use `replace`.
-After verifying a completed publication that CMI should display, an administrator runs
-`/cmi reload` to load the CustomText file.
+By default an administrator verifies the result, runs `/cmi reload` and checks the entry. See [optional refresh](integrations.md#cmi-refresh).
 
 ### Restoring a published file
 
@@ -130,6 +137,21 @@ the new staged copy, run `admin review` and `admin approve`, then use
 Restores always require explicit approval and explicit replacement, which
 creates another backup. Follow the [restore checks](troubleshooting.md#i-need-to-restore-an-older-result)
 if a file or checksum is missing.
+
+### History filters and retained files
+
+Use `/bexport admin history 1 since=2026-12-01 outcome=explicit`. Optional
+`until=YYYY-MM-DD` and `player=<server-uuid>` filters select an inclusive
+UTC publication date range and the stager. The [operator guide](operations.md#staff-review)
+lists every outcome. Navigation preserves the filters. `history show` takes a
+full manifest UUID and no filters.
+
+Discard and prune preview one record. Verify the count, bytes and ID, then
+submit the suggested `--confirm` command as the same actor within two minutes.
+The token is single-use. The published file stays in place. Check
+[eligibility, retention receipts and recovery](operations.md#retention-procedure)
+before using either command. Discard completion also needs staged-list access.
+Prune ID completion also needs history access.
 
 ### Recovery inspection
 
@@ -148,12 +170,12 @@ never repair, retry, restore, delete, roll back, republish, finalize, or reload 
 | `/bookexport admin validate` | Console/player | `bookexport.admin.reload` | Check the candidate configuration and paths without writing or applying changes. Reload runs final write probes. |
 | `/bookexport reload` | Console/player | `bookexport.admin.reload` | Reload and validate `config.yml`. |
 | `/bookexport admin reload` | Console/player | `bookexport.admin.reload` | Administrative form of the same safe reload. |
-| `/bookexport debug` or `/bookexport debug runtime` | Console/player | `bookexport.admin.debug` | Show version/build, Java, Paper, artifact, workflow, destination health, and the last failure. |
-| `/bookexport debug book` | Player | `bookexport.admin.debug` | Inspect main-hand material, signed state, title/author presence, pages, and UTF-16 units without showing book content. |
-| `/bookexport debug cmi` | Console/player | `bookexport.admin.debug` | Show detected CMI, CMILib, and PlaceholderAPI versions plus the selected CMI output settings. |
-| `/bookexport debug workflow` | Console/player | `bookexport.admin.debug` | Show workflow mode, collision default, scope health/counts, manifest health, and the last failure. |
-| `/bookexport debug preview [title]` | Player | `bookexport.admin.debug`; a supplied title also needs `bookexport.export.custom-title` | Preview destination scope, proposed filename, page count, UTF-16 units, and UTF-8 bytes without writing a file. |
-| `/bookexport admin debug [runtime\|book\|cmi\|workflow\|preview [title]]` | Same as selected diagnostic | `bookexport.admin.debug`; preview title rule still applies | Administrative form of the debug family. Omitting a detail selects `runtime`. |
+| `/bookexport debug` or `/bookexport debug runtime` | Console/player | `bookexport.admin.debug.runtime` | Show version/build, Java, Paper, artifact, workflow, destination health, and the last failure. |
+| `/bookexport debug book` | Player | `bookexport.admin.debug.book` | Inspect main-hand material, signed state, title/author presence, pages, and UTF-16 units without showing book content. |
+| `/bookexport debug cmi` | Console/player | `bookexport.admin.debug.cmi` | Show detected CMI, CMILib, and PlaceholderAPI versions plus the selected CMI output settings. |
+| `/bookexport debug workflow` | Console/player | `bookexport.admin.debug.workflow` | Show workflow mode, collision default, scope health/counts, manifest health, and the last failure. |
+| `/bookexport debug preview [title]` | Player | `bookexport.admin.debug.preview`; a supplied title also needs `bookexport.export.custom-title` | Preview destination scope, proposed filename, page count, UTF-16 units, and UTF-8 bytes without writing a file. |
+| `/bookexport admin debug [runtime\|book\|cmi\|workflow\|preview [title]]` | Same as selected diagnostic | Selected debug child permission; preview title rule still applies | Administrative form of the debug family. Omitting a detail selects `runtime`. |
 
 A rejected configuration reload leaves the previously validated runtime settings
 active. Installing or updating the plugin JAR still requires a clean server
@@ -176,8 +198,7 @@ window to finish.
 
 ## Console and Completion Notes
 
-- Author preview, export, stage, revise and held-book diagnostics require a player's
-  main-hand item. Personal drafts also require a player.
+- Preview, export and stage support explicit offhand selection. Revise and held-book diagnostics read the main hand. Personal drafts require a player.
 - Console can use all admin routes except held-book diagnostics and debug preview.
   Use the full UUID printed in console history and recovery lists for `show`.
   In chat, click the shortened ID to copy the full value.
